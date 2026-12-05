@@ -1,0 +1,5 @@
+{
+  "name": "usage-tide",
+  "owner": { "name": "PSH04man" },
+  "plugins": [{ "name": "usage-tide", "source": "./" }]
+}

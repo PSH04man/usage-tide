@@ -1,0 +1,16 @@
+# usage-tide
+
+Claude 데스크톱 앱 Code 탭의 배경 모드.
+
+- 눈 마을: 5시간 사용량만큼 눈이 쌓이고, 주간 사용량은 말뚝의 빨간 리본으로 보인다.
+- 어항: 5시간 사용량만큼 물이 찬다.
+- `/backdrop 눈` · `/backdrop 어항` · `/backdrop 끄기` · `/backdrop 켜기`로 고른다. 이름 없이 `/backdrop`만 치면 다음 배경으로 넘어간다. 고른 배경은 다음 세션에도 유지된다.
+
+## 설치
+
+```
+claude plugin install usage-tide --marketplace PSH04man/usage-tide
+```
+
+데스크톱 앱에서는 입력창 옆 + → Plugins → Add marketplace `PSH04man/usage-tide` → Add plugin.
+비공개 저장소라 GitHub에 로그인된 컴퓨터에서만 설치된다.
