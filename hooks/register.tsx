@@ -1,4 +1,5 @@
 import type { EngineInterface, Register, SessionRateLimit, ThemeSetArgs } from 'claude-code'
+import { TANK_SCENE } from './tank-scene'
 import { TREE_SCENE } from './tree-scene'
 
 // 배경 종류. 새 세션마다 ROTATION 순서로 다음 배경이 켜지고,
@@ -91,46 +92,6 @@ function villageStill(percent: number, weekPercent: number): string {
     '<rect x="50" y="850" width="6" height="110" fill="#8a6242"></rect>' +
     weekLine +
     `<rect x="0" y="${top}" width="1000" height="${1000 - top}" fill="url(#v-snow)"></rect>` +
-    '</svg>'
-  )
-}
-
-// 어항 물 색: [수면 쪽, 바닥 쪽, 수면선]
-function waterColors(percent: number): readonly [string, string, string] {
-  if (percent >= 90) {
-    return ['#6b2420', '#2a0a0b', '#ffb8ae']
-  }
-  if (percent >= 70) {
-    return ['#6b4f1c', '#291a06', '#ffe0a0']
-  }
-
-  return ['#1f6461', '#06201f', '#b8fff5']
-}
-
-// 어항 정지 화면: 같은 수조를 멈춘 모습
-function aquariumStill(percent: number, weekPercent: number): string {
-  const top = Math.round(1000 - Math.max(3, percent) * 10)
-  const mark = Math.round(1000 - weekPercent * 10)
-  const [upper, lower, rim] = waterColors(percent)
-  const weekLine =
-    weekPercent > 0
-      ? `<line x1="0" y1="${mark}" x2="1000" y2="${mark}" stroke="#b8c8d6" stroke-opacity="0.35" stroke-width="1.5"></line>`
-      : ''
-
-  return (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">' +
-    '<defs>' +
-    '<linearGradient id="t-wall" x1="0" y1="0" x2="0" y2="1">' +
-    '<stop offset="0" stop-color="#0d0e10"></stop><stop offset="1" stop-color="#07080a"></stop></linearGradient>' +
-    `<linearGradient id="t-water" x1="0" y1="${top}" x2="0" y2="1000" gradientUnits="userSpaceOnUse">` +
-    `<stop offset="0" stop-color="${upper}"></stop><stop offset="1" stop-color="${lower}"></stop></linearGradient>` +
-    '</defs>' +
-    '<rect x="0" y="0" width="1000" height="1000" fill="url(#t-wall)"></rect>' +
-    '<rect x="0" y="966" width="1000" height="34" fill="#1c1a16"></rect>' +
-    `<rect x="0" y="${top}" width="1000" height="${1000 - top}" fill="url(#t-water)" fill-opacity="0.92"></rect>` +
-    `<rect x="0" y="${top - 14}" width="1000" height="14" fill="${upper}" fill-opacity="0.55"></rect>` +
-    `<rect x="0" y="${top}" width="1000" height="2.5" fill="${rim}" fill-opacity="0.85"></rect>` +
-    weekLine +
     '</svg>'
   )
 }
@@ -306,7 +267,7 @@ export const register: Register = on => {
       return (
         <Shader module="./tide.ts" values={{ level, week }}>
           <Svg
-            source={aquariumStill(percent, weekPercent)}
+            source={TANK_SCENE}
             alt={`5시간 사용량 ${percent}%만큼 찬 물, 주간 ${weekPercent}% 물때 선`}
           />
         </Shader>

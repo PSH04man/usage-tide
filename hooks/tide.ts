@@ -13,8 +13,8 @@ import {
   floor,
   fract,
   fresh,
+  int,
   length,
-  normalize,
   max,
   min,
   mix,
@@ -25,14 +25,16 @@ import {
   pointers,
   pow,
   px,
+  scene,
   shader,
   shapes,
-  sign,
+  signed,
   sin,
   size,
-  sqrt,
   smoothstep,
+  sqrt,
   step,
+  table,
   tanh,
   time,
   values,
@@ -56,7 +58,10 @@ const FINGER = 26 // 손가락 폭 (pt)
 const CHOP = 0.75 // 물마루를 뾰족하게 모으는 정도 (Gerstner)
 
 const depthOf = (): number => max(clamp(v.level, 0.03, 1) * size.y, 30)
-const FLOOR = 30 // 모래 바닥 높이 (pt)
+
+// ── 도트 격자 ────────────────────────────────────────────────
+// 배경 그림(tank-scene.ts)은 400×250칸을 화면에 꽉 채우고 아래 가운데에 맞춘다. 같은 칸을 여기서도 쓴다.
+const cellOf = (): number => max(size.x / 400, size.y / 250)
 const hash = (n: number): number => fract(sin(n * 12.9898) * 43758.5453)
 
 // ── 기포 ────────────────────────────────────────────────────
@@ -74,12 +79,22 @@ const bubble = (j: number, b: number): vec4 => {
   const sx = streamX(j)
   const on = step(0.5, hash(round * 1.37 + j * 9.1)) * step(0, since)
 
-  return vec4(sx + sin(since * 5 + b * 2 + j) * 3, FLOOR + 2 + since * (50 + 12 * r), r, on)
+  return vec4(sx + sin(since * 5 + b * 2 + j) * 3, 14 * cellOf() + since * (50 + 12 * r), r, on)
 }
 
 // ── 물고기 ──────────────────────────────────────────────────
 const FISH = 4
 const FISH0 = MODES + 1 // 물고기 칸이 시작하는 자리
+// 종류: 0 베타, 1 엔젤피시, 2 금붕어, 3 구피. 베타는 느긋하고, 구피는 재빨리 튀어 나간다.
+// 버릇: 미끄러질 때 속도, 힘줄 때 더하는 속도(pt/s), 힘주는 빠르기, 꼬리 치는 빠르기
+const HABIT = table([
+  [9, 22, 1.1, 7],
+  [10, 18, 0.8, 5],
+  [12, 34, 1.5, 8],
+  [14, 58, 2.1, 13],
+])
+// 힘주기: 짧게 힘껏 치고 길게 미끄러진다 (0~1)
+const burst = (n: number): number => pow(0.5 + 0.5 * sin(time * HABIT.at(n).z + n * 2.4 + 1.3 * sin(time * 0.31 + n)), 3)
 
 // 가운데 글 열의 왼쪽·오른쪽 끝 (pt). 앱이 입력창을 재기 전엔 가운데 784pt.
 const columnEdges = (): vec2 => {
@@ -88,10 +103,17 @@ const columnEdges = (): vec2 => {
   return vec2(mix(size.x * 0.5 - 392, composer.x * size.x, known), mix(size.x * 0.5 + 392, composer.z * size.x, known))
 }
 
+// 오리가 떠 있는 x: 왼쪽 여백 가운데. 창이 좁아도 화면 안에 둔다
+const duckX = (): number => max(columnEdges().x * 0.5, 15 * cellOf())
+
+// 물고기 크기 배율: 물이 얕으면 작아져 물 밖으로 나오지 않는다
+const fishScale = (): number => clamp(((clamp(v.level, 0.03, 1) * size.y) / cellOf() - 6) / 36, 0.35, 1)
+
 // 칸 0~47: 모드 (r 진폭, g 속도, b 잔물결 위상, a 진폭 합계)
-// 칸 48: 왼쪽 여백에 떠 있는 유리 큐브 (r 높이, g 속도, b 기울기, a 기울기 속도)
+// 칸 48: 왼쪽 여백에 떠 있는 고무 오리 (r 높이, g 속도, b 기울기, a 기울기 속도)
 // 칸 49~52: 물고기 (r x, g y, b 가로 속도, a 세로 속도)
-const modes: Buffer = buffer({ size: [FISH0 + FISH, 1], float: 32, filter: 'nearest', wrap: 'clamp' }, p => {
+// 칸 53~56: 물고기 몸짓 (r 헤엄 박자, g 머리 방향 -1~1, b 꼬리 방향 -1~1, a 힘 0~1)
+const modes: Buffer = buffer({ size: [FISH0 + FISH * 2, 1], float: 32, filter: 'nearest', wrap: 'clamp' }, p => {
   const i = p.cell.x
   const me = modes.at(p.cell)
   const h = clamp(dt, 0, 0.05)
@@ -143,21 +165,39 @@ const modes: Buffer = buffer({ size: [FISH0 + FISH, 1], float: 32, filter: 'near
     return vec4(a, speedNow, phase, a + calm * cos(phase))
   }
 
+  if (i > FISH0 + FISH - 0.5) {
+    // 몸짓: 빠를수록 꼬리를 자주 치고, 돌 때는 머리가 먼저 돌고 꼬리가 뒤따른다
+    const n = i - FISH0 - FISH
+    const body = modes.at(vec2(FISH0 + n, 0))
+    const goal = step(0, body.b) * 2 - 1
+
+    if (first || fresh) {
+      return vec4(n * 1.7, goal, goal, 0.3)
+    }
+
+    const push = clamp(max(burst(n), length(body.ba) / 130), 0, 1)
+    const effort = me.a + (push - me.a) * min(5 * h, 1)
+    const head = me.g + clamp(goal - me.g, -3.4 * h, 3.4 * h)
+    const rear = me.b + clamp(head - me.b, -4.2 * h, 4.2 * h) * smoothstep(0, 0.5, abs(head - me.b))
+
+    return vec4(mod(me.r + HABIT.at(n).w * (0.28 + effort) * h, 4 * PI), head, rear, effort)
+  }
+
   if (i > MODES + 0.5) {
     // 물고기: 앞으로 헤엄치다 벽·바닥·수면 근처에서 돌아서고, 누르면 놀라 달아난다
     const n = i - FISH0
-    const low = FLOOR + 16
-    const high = max(clamp(v.level, 0.03, 1) * size.y - 22, low)
+    const low = (6 + 15 * fishScale()) * cellOf()
+    const high = max(clamp(v.level, 0.03, 1) * size.y - 17 * fishScale() * cellOf(), low)
 
     if (first || fresh) {
       return vec4(hash(n + 1) * width, mix(low, high, hash(n + 7)), (step(0.5, hash(n + 3)) * 2 - 1) * 30, 0)
     }
 
     const ahead = step(0, me.b) * 2 - 1
-    const cruise = vec2(ahead * (24 + 10 * sin(time * 0.4 + n * 1.7)), 9 * sin(time * 0.23 + n * 2.9))
+    const cruise = vec2(ahead * (HABIT.at(n).x + HABIT.at(n).y * burst(n)), 9 * sin(time * 0.23 + n * 2.9))
     let vel = vec2(me.b, me.a)
 
-    vel = vec2(vel + (cruise - vel) * min(0.6 * h, 1))
+    vel = vec2(vel + (cruise - vel) * min(1.6 * h, 1))
     vel = vec2(
       vel +
         vec2(
@@ -185,8 +225,8 @@ const modes: Buffer = buffer({ size: [FISH0 + FISH, 1], float: 32, filter: 'near
     return vec4(0, 0, 0, 0)
   }
 
-  // 떠 있는 큐브: 수면 높이·기울기를 스프링처럼 늦게 따라간다
-  const fx = columnEdges().x * 0.5
+  // 떠 있는 오리: 수면 높이·기울기를 스프링처럼 늦게 따라간다
+  const fx = duckX()
   let eta = 0
   let slope = 0
 
@@ -224,142 +264,6 @@ const surface: Buffer = buffer({ size: [COLUMNS, 1], float: 16, filter: 'linear'
   return sum
 })
 
-// ── 모양 함수 ────────────────────────────────────────────────
-const sdRound = (q: vec2, half: vec2, r: number): number => {
-  const d = vec2(abs(q) - half + r)
-
-  return length(max(d, 0)) + min(max(d.x, d.y), 0) - r
-}
-const rot = (q: vec2, a: number): vec2 => vec2(cos(a) * q.x + sin(a) * q.y, cos(a) * q.y - sin(a) * q.x)
-
-// 유리 큐브 (가운데 기준, s배)
-const cubeShape = (q: vec2, s: number): number => sdRound(q, vec2(30 * s, 30 * s), 10 * s)
-
-// 두 모양을 부드럽게 잇기
-const smin = (a: number, b: number, k: number): number => {
-  const t = clamp(0.5 + (0.5 * (b - a)) / k, 0, 1)
-
-  return mix(b, a, t) - k * t * (1 - t)
-}
-// 바위: 동그라미 셋을 이은 덩어리 (바닥 기준)
-const rockShape = (q: vec2, s: number): number =>
-  smin(
-    smin(length(vec2(q - vec2(0, 8 * s))) - 34 * s, length(vec2(q - vec2(-32 * s, -2 * s))) - 22 * s, 10 * s),
-    length(vec2(q - vec2(30 * s, -4 * s))) - 19 * s,
-    10 * s,
-  )
-
-// 관상어 한 마리를 옆에서 본 모습. rel = 물고기 가운데에서 본 점(pt), f = 물고기 칸(x, y, 가로·세로 속도)
-// 돌려주는 값: (색, 덮는 정도). 종류: 0 베타, 1 엔젤피시, 2 금붕어(류킨형), 3 구피
-const fishPaint = (rel: vec2, f: vec4, j: number): vec4 => {
-  const kind = mod(j, 4)
-  const k0 = 1 - step(0.5, kind)
-  const k1 = step(0.5, kind) * (1 - step(1.5, kind))
-  const k2 = step(1.5, kind) * (1 - step(2.5, kind))
-  const k3 = step(2.5, kind)
-  const pick = (a: number, b: number, c: number, d: number): number => a * k0 + b * k1 + c * k2 + d * k3
-  const len = pick(40, 36, 40, 26) * (1.15 + 0.25 * hash(j + 11))
-
-  // 헤엄치는 쪽을 본다. 돌아설 땐 몸이 좁아졌다 펴진다 (옆에서 본 회전)
-  const turn = clamp(f.z / 10, -1, 1)
-  const facing = (step(0, turn) * 2 - 1) * max(abs(turn), 0.18)
-  const pitch = clamp(atan(f.w, abs(f.z) + 1), -0.4, 0.4)
-  const rx = rel.x / facing
-  const lx = rx * cos(pitch) + rel.y * sin(pitch)
-  const ly = rel.y * cos(pitch) - rx * sin(pitch)
-
-  // t: 0 코끝 → 1 꼬리자루. 몸 뒤쪽일수록 크게 휘는 물결이 꼬리 쪽으로 지나간다
-  const t = 0.5 - lx / len
-  const swim = time * (6 + length(f.zw) * 0.05) + j * 2
-  const y = ly - len * 0.07 * t * t * sin(9 * t - swim)
-  const tb = clamp(t, 0, 1)
-  const half = len * pick(0.19, 0.42, 0.36, 0.17) * pow(sin(PI * tb), pick(0.75, 0.6, 0.6, 0.75)) * (1 - pick(0.5, 0.35, 0.3, 0.45) * tb)
-  const body = step(0, t) * step(t, 1) * smoothstep(0.8, -0.8, abs(y) - half)
-
-  // 꼬리지느러미: 몸보다 늦게 물결이 지나가 하늘거린다. 베타는 둥글게, 엔젤·금붕어는 갈라지게, 구피는 부채꼴
-  const tailLen = pick(0.75, 0.3, 0.8, 0.7)
-  const s = (t - 0.95) / tailLen
-  const yw = y - len * pick(0.12, 0.03, 0.12, 0.08) * s * sin(5 * s - swim * 0.7)
-  const span = len * (pick(0.05, 0.04, 0.06, 0.04) + s * pick(0.45, 0.25, 0.55, 0.42))
-  const aw = clamp(abs(yw) / max(span, 0.1), 0, 1)
-  const tailEnd = 1 - pick(0.3, 0, 0, 0) * aw * aw
-  const fork = 1 - pick(0, 0.5, 0.25, 0) * (1 - aw)
-  const caudal =
-    step(0, s) *
-    smoothstep(0.8, -0.8, abs(yw) - span) *
-    smoothstep(-0.8, 0.8, (min(tailEnd, fork) - s) * tailLen * len)
-
-  // 등·뒷지느러미: 엔젤은 높은 삼각형, 베타는 길게 끌린다
-  const flutter = 1 + 0.08 * sin(swim * 0.8 + t * 4)
-  const dT = (t - pick(0.45, 0.18, 0.25, 0.45)) / (pick(1.25, 0.75, 0.6, 0.85) - pick(0.45, 0.18, 0.25, 0.45))
-  const dH = len * pick(0.16, 0.6, 0.25, 0.14) * smoothstep(0, pick(0.2, 0.12, 0.2, 0.2), dT) * pow(max(1 - dT, 0), pick(0.3, 0.6, 0.7, 0.5)) * flutter
-  const dorsal = step(0, dT) * step(dT, 1) * step(half - 1, y) * smoothstep(0.8, -0.8, y - half - dH)
-  const aT = (t - pick(0.4, 0.3, 0.55, 0.55)) / (pick(1.15, 0.8, 0.8, 0.75) - pick(0.4, 0.3, 0.55, 0.55))
-  const aH = len * pick(0.16, 0.55, 0.14, 0.08) * smoothstep(0, 0.15, aT) * pow(max(1 - aT, 0), pick(0.3, 0.6, 0.6, 0.5)) * flutter
-  const anal = step(0, aT) * step(aT, 1) * step(y, 1 - half) * smoothstep(0.8, -0.8, -y - half - aH)
-
-  // 가슴지느러미 + 엔젤의 긴 배지느러미 실
-  const pec = rot(vec2((t - 0.3) * len, y + half * 0.25), 0.5 + 0.35 * sin(swim * 1.3))
-  const pectoral = smoothstep(1, 0.8, length(vec2(pec.x / (len * 0.11), pec.y / (len * 0.035))))
-  const fa = vec2(0.3 * len, -len * 0.3)
-  const fb = vec2(0.6 * len + 3 * sin(swim * 0.6), -len * 0.95)
-  const fq = vec2(vec2(t * len, y) - fa)
-  const fba = vec2(fb - fa)
-  const filament = k1 * smoothstep(1.2, 0.3, length(vec2(fq - fba * clamp(dot(fq, fba) / dot(fba, fba), 0, 1))))
-  const fin = max(max(caudal, max(dorsal, anal)), max(pectoral, filament)) * pick(0.75, 0.55, 0.6, 0.8)
-
-  // 몸 색
-  const v = clamp(y / max(half, 0.5), -1, 1)
-  const back = vec3(vec3(0.3, 0.02, 0.06) * k0 + vec3(0.55, 0.55, 0.48) * k1 + vec3(0.9, 0.32, 0.02) * k2 + vec3(0.35, 0.42, 0.38) * k3)
-  const belly = vec3(vec3(0.6, 0.06, 0.1) * k0 + vec3(0.85, 0.86, 0.84) * k1 + vec3(1, 0.72, 0.38) * k2 + vec3(0.75, 0.75, 0.7) * k3)
-  let skin = vec3(mix(belly, back, smoothstep(-0.4, 0.5, v)))
-  const glint = pow(0.5 + 0.5 * sin(lx * 0.7 + ly * 0.5 + time * 0.8), 3)
-
-  // 베타·구피: 비늘에 도는 푸른 광택 / 금붕어: 흰 무늬 / 엔젤: 검은 세로 줄
-  skin = vec3(skin + vec3(0.1, 0.3, 0.75) * glint * (0.45 * k0 + 0.35 * k3 * smoothstep(0.7, 0.3, t)))
-  skin = mix(skin, vec3(0.95, 0.93, 0.88), k2 * smoothstep(0.3, 0.45, sin(lx * 0.1 + 1.3) * sin(ly * 0.16 + lx * 0.05 + j)))
-  const bars = smoothstep(0.045, 0.03, min(min(abs(t - 0.12), abs(t - 0.42)), abs(t - 0.72)))
-
-  skin = mix(skin, vec3(0.05, 0.05, 0.06), k1 * bars * 0.85)
-
-  // 위에서 받는 빛 + 등의 윤기 + 아가미선 + 아주 옅은 비늘
-  skin = vec3(skin * (0.7 + 0.45 * (v * 0.5 + 0.5)))
-  skin = vec3(skin + vec3(0.22) * exp(-((v - 0.5) * (v - 0.5)) / 0.03) * (1 - tb))
-  skin = vec3(skin * (1 - 0.3 * exp((-abs(t - 0.2 - 0.04 * v * v) * len) / 1.2)))
-  skin = vec3(skin * (0.94 + 0.06 * sin(lx * 0.9) * sin(ly * 0.9)))
-
-  // 눈: 검은 눈동자, 은빛 테두리, 작은 반사점 (금붕어는 크게)
-  const eye = length(vec2((t - 0.11) * len, y - half * 0.25))
-  const eyeR = len * pick(0.045, 0.05, 0.065, 0.05)
-  skin = mix(skin, vec3(0.8, 0.78, 0.6), smoothstep(eyeR + 0.7, eyeR - 0.3, eye))
-  skin = mix(skin, vec3(0.02, 0.02, 0.03), smoothstep(eyeR * 0.75, eyeR * 0.75 - 0.8, eye))
-  skin = vec3(skin + vec3(0.9) * smoothstep(0.9, 0.2, length(vec2((t - 0.11) * len + eyeR * 0.3, y - half * 0.25 - eyeR * 0.3))))
-
-  // 지느러미 색: 밑동 → 끝으로 바뀐다. 베타 빨강→파랑, 금붕어 주황→흰, 구피 주황→보라 + 점무늬
-  const edge = clamp(mix(0.5, s, step(0, s)), 0, 1)
-  const finBase = vec3(vec3(0.75, 0.05, 0.1) * k0 + vec3(0.8, 0.82, 0.8) * k1 + vec3(1, 0.5, 0.12) * k2 + vec3(1, 0.45, 0.1) * k3)
-  const finTip = vec3(vec3(0.15, 0.3, 0.95) * k0 + vec3(0.85, 0.87, 0.85) * k1 + vec3(1, 0.95, 0.9) * k2 + vec3(0.35, 0.3, 0.95) * k3)
-  let finColor = vec3(mix(finBase, finTip, smoothstep(0.3, 0.95, edge)))
-  const rays = mix(0.93 + 0.07 * sin(t * len * 0.9), 0.8 + 0.2 * sin(atan(yw, (t - 0.95) * len) * 24), caudal)
-
-  finColor = vec3(finColor * rays * (1 - 0.6 * k3 * step(0.75, sin(lx * 0.6) * sin(yw * 0.6)) * caudal))
-  finColor = mix(finColor, vec3(0.05, 0.05, 0.06), k1 * bars * 0.7)
-
-  const cover = max(body, fin)
-
-  return vec4(vec3((skin * body + finColor * fin * (1 - body)) / max(cover, 0.001)), cover)
-}
-
-// 유리 칠하기: 안은 어둡고 위로 갈수록 밝게, 테두리는 위왼쪽 빛을 받는 쪽이 밝게
-const glassShade = (c: vec3, d: number, n: vec2, up: number): vec3 => {
-  const body = smoothstep(1, -1, d)
-  const edge = exp(-abs(d) / 1.5)
-  const facing = max(dot(n, vec2(-0.447, 0.894)), 0)
-  const inside = vec3(mix(c, vec3(c * 0.45 + vec3(0.15, 0.29, 0.31) * (0.35 + 0.65 * up)), body * 0.9))
-
-  return vec3(inside + vec3(0.8, 0.98, 0.98) * edge * (0.18 + 0.82 * facing) * 0.8)
-}
-
 // 글이 놓이는 가운데 열에서 멀수록 1. 앱이 입력창을 재기 전엔 가운데 784pt를 열로 본다.
 const marginOf = (x: number): number => {
   const known = step(0.001, composer.z - composer.x)
@@ -369,97 +273,196 @@ const marginOf = (x: number): number => {
   return smoothstep(half - 70, half + 90, abs(x - middle))
 }
 
-// ── 수초 ────────────────────────────────────────────────────
-// 잎 한 장의 모양만 잰다. bx = 뿌리 x, a = 기운 각도, long·wide = 길이·반폭, ribbon = 리본잎이면 1
-// 돌려주는 값: (덮는 정도, 폭 안에서의 자리 -1~1, 뿌리→끝 0~1, 꼬임)
-const leafShape = (q: vec2, bx: number, a: number, long: number, wide: number, ribbon: number, ph: number): vec4 => {
-  const reach = long * (1 - a * a * 0.5)
-  const u = (q.y - (FLOOR - 4)) / max(reach, 1)
-  // 넓은 잎은 바깥으로 휜다
-  const bend = (1 - ribbon) * sign(a) * long * 0.14
-  const side = long * a * (1 - a * a * 0.167)
-  const lean = (side + 2 * u * bend) / max(reach, 1)
-  // 폭: 넓은 잎은 잎자루 위로 볼록한 잎몸, 리본잎은 꼬이면서 폭이 변하고 끝이 둥글다
-  const up = clamp((u - 0.12) / 0.88, 0, 1)
-  const twist = 0.35 + 0.65 * abs(fract(u * 1.9 + ph) * 2 - 1)
-  const tipIn = max(u - 0.9, 0) * 10
-  const body = mix(wide * (1 - 0.3 * up), wide * twist, ribbon) * sqrt(max(mix(4 * up * (1 - up), 1 - tipIn * tipIn, ribbon), 0))
-  const w = max(body, 0.9 * (1 - ribbon))
-  const dx = q.x - bx - side * u - bend * u * u
-  const cover = smoothstep(0.7, -0.7, (abs(dx) - w) * (1 - 0.3 * min(lean * lean, 1))) * step(0, u) * step(u, 1)
+// ── 도트 조각: 물고기 넷과 고무 오리 ──────────────────────────────
+// 한 칸 4비트(0 = 빈칸, 1~15 = 색 번호), 8칸을 정수 하나에 담았다. 생성물이라 손으로 고치지 않는다.
+const INK = table([
+  4096, 16777216, 0, 0, 69632, 823206432, 50, 0, 36774400, 842080768,
+  4369, 0, 321987088, 288493824, 69907, 0, 857878802, 319893505, 82707, 0,
+  286470688, 1091768339, 213780, 0, 321987104, 858849601, 279347, 0, 823268112, 858981427,
+  349524, 0, 288568096, 1431323459, 1431655765, 1365, 1125196320, 1431655732, 1431655765, 21845,
+  823341872, 1700156721, 1432704597, 5797205, 823202080, 1431655731, -1789307499, 89688405, 1091637792, -1721132732,
+  -1768330858, 196778393, 288568081, -1413760189, -1163220294, 768938, 1091641632, -1153362925, 733723579, 48059,
+  288559392, 336671043, 599505844, 0, 823210752, 1093735441, 38023955, 0, 319955456, 320025137,
+  36974900, 0, 288563200, 288502547, 52629809, 0, 840105984, 825434641, 2298161, 0,
+  857866240, 321069570, 69905, 0, 51380224, 589435392, 4371, 0, 0, 571604992,
+  35, 0, 0, 0, 0, 0, 256, 0, 0, 2166784,
+  0, 0, 287375360, 1, 0, 287309824, 49, 0, 303038464, 8977,
+  0, 838860800, 270609, 0, 268435456, 1319187, 0, 268435456, 89399601, 0,
+  0, 1431577361, 0, 96, 1431576851, 85, 1616, 1431577904, 4693, 21862,
+  1431577941, 86613, 1342658144, 1431577941, 1397333, 1349866832, 1431577941, 348757, 1381463296, 1431577941,
+  90800725, 1381324032, 1431577941, 89756245, 1923437824, 1431577941, 175460949, -1610123936, 1465132919, 11170421,
+  -1610590896, 2004101802, 696951, 1632, 2004101802, 41642, 0, -1432081903, 682, 0,
+  -1432084173, 10, 805306368, 1789141265, 0, 268435456, 1789141777, 0, 301989888, 101982513,
+  0, 303038464, 6562067, 0, 303038464, 6291731, 0, 287375360, 393216, 0,
+  69632, 417792, 0, 0, 0, 0, 0, 16777216, 0, 0,
+  0, 301989888, 290, 0, 32, 301989888, 8481, 0, 528, 553648128,
+  2171169, 0, 4368, 553648128, 53686818, 0, 69906, 301989888, 858993442, 51,
+  1118752, 553648128, 860042035, 13107, 19014144, 858783744, 1127494451, 13363, 572657920, 1127415808,
+  1396913203, 226916, 571543552, 858993442, 1395929923, 3372899, 572661760, 1127428914, 1396913203, 53704548,
+  572657920, 858993458, 1401456707, 53687347, 572592401, 1413765778, 1485343556, 156517445, 572662304, 1432000802,
+  1485539515, 13325656, 554832384, -862387678, -1145324613, 838843, 572592384, -862978014, -876819252, 838860,
+  304226560, -872415232, -858993460, 3276, 554770944, 570425344,
+], 'int')
+const INK2 = table([
+  -858993662, 12, 34673184, 572522496, -859045854, 0, 2167056, 571473920, 35782658, 0,
+  135440, 303169536, 34738176, 0, 8448, 34668544, 1183744, 0, 0, 0,
+  73728, 0, 0, 0, 0, 0, 16, 0, 0, 69920,
+  16, 0, 2179856, 135680, 0, 35787024, 2236672, 0, 607195682, 35786752,
+  0, 572798000, 1431375874, 21845, 1646403872, 1431441681, 8869205, 1126310160, 1431446050, 92820821,
+  572670736, -1515542119, 161131173, 607195680, -1717987070, 629145, 572657937, -1718616064, 153, 35926560,
+  0, 0, 135440, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 553648128, 2, 0, 571539456, 546, 0, 571551744, 4642,
+  0, 286339072, 5442, 0, 286340608, 70993, 512, 288568832, 125243665, 139520,
+  859006464, 125243665, 35721472, 859201536, 8926003, 554766592, 912679458, 25395, 554906368, 1713512994,
+  140902, 288568064, 1712394513, 69910, 858993408, 858993459, 69939, 859203072, 858993459, 209715,
+  862349568, 859006563, 13107, 1717997568, 1717986918, 25446, 1721303040, 1717986918, 1638, -1728053248,
+  -1717986919, 153,
+], 'int')
+const INKS = table([
+  16738908, 16756858, 13905746, 9836618, 9062596, 4881120, 16777215, 789016, 5910428, 3481710,
+  1905216, 16767091, 1841200, 14195260, 3814224, 14472911, 16775396, 11052728, 16777215, 789016,
+  6974092, 16760944, 15764028, 16761438, 16749622, 15229484, 16777215, 789016, 16767412, 7217714,
+  11680300, 14129798, 9396076, 16761418, 16742964, 5922528, 3813274, 10938063, 13123630, 16777215,
+  789016, 2976380, 5811888, 16770935, 16776144, 16763199, 16777215, 789016, 15243818, 15755308,
+  11024926, 11887901,
+], 'int')
+// 조각마다: 가로 칸, 세로 칸, INK에서 시작하는 자리, INKS에서 시작하는 자리 - 1
+const SPRITES = table([
+  [32, 24, 0, -1],
+  [24, 30, 96, 10],
+  [32, 24, 186, 20],
+  [24, 14, 282, 32],
+  [24, 18, 324, 42],
+])
+const DUCK = 4
+// 몸 얼개(칸): 꼬리 뿌리 x, 몸통 위 y, 몸통 아래 y, 꼬리 흔드는 폭
+const FRAME = table([
+  [12, 8, 14, 0.5],
+  [6, 9, 22, 0.34],
+  [10, 6, 16, 0.46],
+  [9, 5, 9, 0.4],
+])
+// 가슴지느러미: 뿌리 x, 뿌리 y, 길이, 입 y
+const PADDLE = table([
+  [22, 12, 6, 12],
+  [17, 17, 5, 15],
+  [21, 13, 7, 13],
+  [17, 8, 4, 7],
+])
+const PADDLE_INK = table([
+  [1, 0.42, 0.36],
+  [0.96, 0.95, 0.88],
+  [1, 0.72, 0.36],
+  [1, 0.62, 0.3],
+])
 
-  return vec4(cover, clamp(dx / max(w, 0.3), -1, 1), u, twist)
+// 조각의 (x, y)칸 색 번호. y는 위에서부터
+const inkAt = (word: number, lane: number): number => {
+  const bits = word < 256 ? INK.at(word) : INK2.at(word - 256)
+
+  return signed(int(int(bits >> int(lane * 4)) & 15))
+}
+const inkColor = (index: number): vec3 => {
+  const c = INKS.at(index)
+
+  return vec3(signed(int(int(c >> 16) & 255)), signed(int(int(c >> 8) & 255)), signed(int(c & 255)))
 }
 
-// 수초 한 겹: 70pt마다 한 포기, 포기마다 잎 5장이 부채꼴로.
-// 종류: 리본잎(길고 꼬임) · 넓은 잎(잎맥) · 붉은 잎. layer 0 = 뒷줄, 1 = 앞줄(조금 작다). off = 줄을 옆으로 미는 거리
-// 맨 위에 보이는 잎 하나만 골라 마지막에 한 번 칠한다. 돌려주는 값: (색, 덮는 정도)
-const CLUMP = 70
-const TALLEST = 430 // 가장 긴 잎이 닿는 높이 (pt)
-const plantLayer = (q: vec2, off: number, layer: number): vec4 => {
-  let top = vec4(0, 0, 0, 0)
-  let kindOf = vec3(0, 1, 1)
-  let cover = 0
-  const cell = floor((q.x - off) / CLUMP)
-  const neighbor = step(0.5, fract((q.x - off) / CLUMP)) * 2 - 1
+// 조각 칠하기. at = 조각 왼쪽 위에서 잰 칸 자리. 돌려주는 값: (색, 덮으면 1)
+const sprite = (at: vec2, info: vec4): vec4 => {
+  const cx = floor(at.x)
+  const cy = floor(at.y)
 
-  for (let ci = 0; ci < 2; ci++) {
-    const c = cell + neighbor * (1 - ci)
-    const h1 = fract(c * 0.618034 + 0.31 + layer * 0.37)
-    const h2 = fract(c * 0.754878 + 0.17 + layer * 0.21)
-    const h3 = fract(c * 0.56984 + 0.73 + layer * 0.11)
-    const bx = (c + 0.5 + (h1 - 0.5) * 0.6) * CLUMP + off
-    const kind = step(0.45, h2) + step(0.85, h2)
-    const ribbon = 1 - step(0.5, kind)
-    const scale = mix(1, 0.72, layer)
-    const long = mix(160, 320, ribbon) * scale * (0.8 + 0.4 * h3)
-    const spread = mix(0.85, 0.3, ribbon)
-    const wide = mix(11, 4.5, ribbon) * mix(0.6, 1, scale)
-
-    for (let i = 0; i < 5; i++) {
-      const fan = (mod(i, 2) * 2 - 1) * (1 - 0.5 * step(1.5, i) - 0.5 * step(3.5, i))
-      const hi = fract(i * 0.618 + c * 0.31 + layer * 0.7)
-      const leaf = leafShape(q, bx, fan * spread * (0.8 + 0.4 * hi), long * (0.75 + 0.35 * hi), wide, ribbon, hi * 3)
-      const front = step(0.5, leaf.x)
-
-      top = mix(top, leaf, front)
-      kindOf = mix(kindOf, vec3(kind, long, wide), front)
-      cover = max(cover, leaf.x)
-    }
+  if (cx < 0 || cy < 0 || cx > info.x - 0.5 || cy > info.y - 0.5) {
+    return vec4(0, 0, 0, 0)
   }
 
-  // 색칠: 밑동은 어둡고 끝은 밝다. 둥근 단면 음영, 리본잎의 꼬임 음영, 넓은 잎의 가운데 잎맥·곁맥, 빛이 비치는 가장자리
-  const s = top.y
-  const u = top.z
-  const ribbon = 1 - step(0.5, kindOf.x)
-  const red = step(1.5, kindOf.x)
-  const base = vec3(mix(mix(vec3(0.07, 0.26, 0.09), vec3(0.05, 0.19, 0.08), ribbon), vec3(0.28, 0.07, 0.05), red))
-  const tip = vec3(mix(mix(vec3(0.3, 0.56, 0.17), vec3(0.32, 0.58, 0.2), ribbon), vec3(0.75, 0.32, 0.15), red))
-  let c = vec3(mix(base, tip, u))
+  const col = floor(cx / 8)
+  const ink = inkAt(info.z + cy * (info.x / 8) + col, cx - col * 8)
 
-  c = vec3(c * (0.62 + 0.38 * sqrt(max(1 - s * s, 0))) * mix(1, 0.72 + 0.28 * top.w, ribbon))
-  c = vec3(
-    c +
-      (vec3(0.1, 0.14, 0.06) * smoothstep(0.12, 0, abs(s)) + vec3(0.04, 0.06, 0.02) * smoothstep(0.6, 1, sin(u * kindOf.y * 0.45 - abs(s) * kindOf.z * 0.5))) *
-        (1 - ribbon),
-  )
-  c = vec3(c + tip * 0.25 * smoothstep(0.6, 1, abs(s)) * u)
+  if (ink < 0.5) {
+    return vec4(0, 0, 0, 0)
+  }
 
-  return vec4(c, cover)
+  return vec4(vec3(inkColor(info.w + ink) / 255), 1)
 }
 
-// 수초밭은 처음 한 번만 그려 둔다 (잎 40장을 매 프레임 그리면 약한 GPU가 못 버틴다).
-// 뒷줄은 어둡게 깔고 앞줄을 그 위에 얹는다. 색은 덮는 정도를 곱해 둔 값.
-// 화면 아래쪽 BED pt 높이만 담는다: 가로는 화면 폭 그대로, 세로는 바닥부터.
-const BED = 470
-const garden: Buffer = buffer({ size: [2048, BED * 2], filter: 'linear', wrap: 'clamp', once: true }, p => {
-  const q = vec2(p.uv.x * size.x, p.uv.y * BED)
-  const backRow = plantLayer(q, 0, 0)
-  const frontRow = plantLayer(q, 35, 1)
-  const behind = vec3(mix(vec3(backRow.rgb * 0.55), vec3(0.02, 0.1, 0.1), 0.25) * backRow.a)
+// 물고기 한 장면. cell = 물고기 가운데에서 잰 칸, way = 이 몸 부분이 보는 방향(-1~1), part = 앞몸 1, 뒷몸 -1.
+// 칸마다 원래 그림의 어느 칸인지 되짚으므로, 몸이 휘어도 도트는 뭉개지지 않는다.
+const fishPart = (cell: vec2, way: number, part: number, j: number, swim: vec4, info: vec4): vec4 => {
+  const turned = sin(way * PI * 0.5)
+  const wide = (step(0, turned) * 2 - 1) * max(abs(turned), 0.16)
+  const s = cell.x / wide
 
-  return vec4(vec3(frontRow.rgb * frontRow.a + behind * (1 - frontRow.a)), frontRow.a + backRow.a * (1 - frontRow.a))
-})
+  if (s * part < 0) {
+    return vec4(0, 0, 0, 0)
+  }
+
+  const bones = FRAME.at(j)
+  const root = bones.x - info.x * 0.5
+  const behind = max(root - s, 0)
+  // 꼬리가 앞뒤로 휘두르는 각도: 옆에서 보면 폭이 줄었다 늘었다 한다. 끝으로 갈수록 늦게 따라온다
+  const swing = sin(swim.r - behind * 0.16)
+  const power = 0.35 + 0.65 * swim.a
+  const u0 = s - behind * bones.w * power * (0.5 + 0.5 * swing) * 1.3 + info.x * 0.5
+  // 꼬리 끝은 부채처럼 폈다 오므리고, 물결이 뿌리에서 끝으로 지나간다
+  const mid = (bones.y + bones.z) * 0.5
+  const fan = 1 + min(behind * 0.02, 0.2) * sin(swim.r * 0.5 + 1)
+  const ripple = min(behind * 0.15, 1.5) * sin(swim.r - behind * 0.55 - 0.8)
+  // 몸통도 꼬리와 반대로 아주 조금 오르내린다
+  const bob = 0.45 * power * sin(swim.r - s * 0.12)
+  const v0 = (info.y * 0.5 - cell.y - mid + ripple + bob * step(behind, 0.01)) * fan + mid
+  // 등·배 지느러미: 몸에서 멀수록 뒤로 눕고 나풀거린다
+  const reach = max(bones.y - v0, 0) + max(v0 - bones.z, 0)
+  const flutter = reach * (0.1 * swim.a + 0.14 * sin(swim.r * 0.5 - reach * 0.5 + s * 0.2)) * step(behind, 0.01)
+  const dots = sprite(vec2(u0 + flutter, v0), info)
+
+  // 빛: 휘두르는 꼬리는 밝아졌다 어두워지고, 비늘 위로 가끔 윤이 지나간다
+  const sheen = step(abs(u0 - v0 * 0.6 - mod(time * 9 + j * 23, 90) + 20), 1.5) * step(reach, 0.1) * step(behind, 0.01)
+
+  return vec4(vec3(dots.rgb * (1 + 0.2 * swing * power * min(behind * 0.2, 1) + 0.28 * sheen)), dots.a)
+}
+
+// 가슴지느러미 하나: 뿌리를 축으로 젓는다. 돌려주는 값: (색, 덮으면 1)
+const paddle = (cell: vec2, j: number, swim: vec4, info: vec4): vec4 => {
+  const turned = sin(swim.g * PI * 0.5)
+  const fin = PADDLE.at(j)
+  const s = cell.x / ((step(0, turned) * 2 - 1) * max(abs(turned), 0.16))
+  const q = vec2(fin.x - info.x * 0.5 - s, info.y * 0.5 - cell.y - fin.y)
+  // 미끄러질 때는 펴서 천천히 젓고, 힘줄 때는 몸에 붙인다
+  const angle = mix(0.75 + 0.6 * sin(swim.r * 0.5 + j), 0.2 + 0.15 * sin(swim.r), swim.a)
+  const along = cos(angle) * q.x + sin(angle) * q.y
+  const across = cos(angle) * q.y - sin(angle) * q.x
+  const shown = step(0, along) * step(along, fin.z - abs(across) * 0.5) * step(abs(across), 0.7 + along * 0.34)
+  const rays = 0.74 + 0.26 * step(0.5, fract(across * 0.5 + 0.25)) - 0.2 * step(along, 1.2)
+
+  return vec4(vec3(PADDLE_INK.at(j) * rays), shown * step(0.35, abs(turned)))
+}
+
+// 도는 한가운데: 이쪽을 보는 얼굴. 통통한 몸과 양옆의 눈. 돌려주는 값: (색, 덮으면 1)
+const facing = (cell: vec2, j: number, swim: vec4, info: vec4): vec4 => {
+  const bones = FRAME.at(j)
+  const top = mix(bones.y, bones.y + 3, step(abs(j - 1), 0.1))
+  const low = mix(bones.z, bones.z - 4, step(abs(j - 1), 0.1))
+  const v = info.y * 0.5 - cell.y
+  const tall = (low - top) * 0.5 + 0.5
+  const plump = mix(3.1, 4.6, step(abs(j - 2), 0.1))
+  const up = (v - (top + low) * 0.5 - 0.5) / tall
+  const round = dot(vec2(cell.x / plump, up), vec2(cell.x / plump, up))
+  const skin = sprite(vec2(info.x * 0.62, clamp(v, top + 1.5, low - 0.5)), info)
+  const eyeY = PADDLE.at(j).w - 1.5
+  const eye = step(abs(abs(cell.x) - plump + 0.9), 0.75) * step(abs(v - eyeY), 1.1)
+  const glint = eye * step(v, eyeY - 0.4)
+  const mouth = step(abs(cell.x), 0.6) * step(abs(v - eyeY - 2.5), 0.6)
+  const shade = 1.08 - 0.28 * abs(cell.x) / plump
+  const face = mix(mix(vec3(skin.rgb * shade * (1 - 0.45 * mouth)), vec3(0.05, 0.04, 0.1), eye), vec3(1, 1, 1), glint)
+
+  return vec4(face, step(round, 1) * step(abs(sin(swim.g * PI * 0.5)), 0.34))
+}
+
+// 4×4 베이어 문턱값 (0~1): 색 단계 사이를 점무늬로 잇는다
+const bayer2 = (a: vec2): number => fract(a.x * 0.5 + a.y * a.y * 0.75)
+const bayer = (a: vec2): number => bayer2(vec2(floor(a * 0.5))) * 0.25 + bayer2(a)
 
 // 화면 x에서 본 수면: (높이 pt, 기울기, 모임 정도). 물 입자가 물마루 쪽으로 모이는 만큼
 // 거꾸로 따라가 원래 자리를 찾는다 (두 번이면 충분). 모임이 1보다 작을수록 물마루가 뾰족하다.
@@ -475,184 +478,165 @@ const surfaceAt = (x: number): vec3 => {
   return vec3(clamp(v.level, 0.03, 1) * size.y + s.x, s.z / max(gather, 0.25), gather)
 }
 
-// ── 수조 안쪽 그림 (물이 이걸 굴절시킨다) ─────────────────────
-// objL = (가운데 x, 가운데 y, 기울기 각도, 크기)
-const room = (q: vec2, objL: vec4): vec3 => {
-  // 뒷벽: 거의 검정, 위에서 들어오는 아주 옅은 빛 기둥
-  let c = vec3(mix(vec3(0.022, 0.024, 0.029), vec3(0.045, 0.048, 0.055), q.y / size.y))
-  c = vec3(c + pow(0.5 + 0.5 * sin(q.x * 0.006 + 0.8), 10) * 0.025)
+// ── 물빛 ────────────────────────────────────────────────────
+// 사용량 색: 청록 → 70% 호박 → 90% 빨강. rim 수면선, glow 얕은 물, gloom 깊은 물, lens 물속 그림에 곱하는 빛
+const warmth = (): vec2 => vec2(smoothstep(0.6, 0.78, v.level), smoothstep(0.85, 0.97, v.level))
+const rimOf = (warm: number, hot: number): vec3 => vec3(mix(mix(vec3(0.72, 1, 0.95), vec3(1, 0.9, 0.62), warm), vec3(1, 0.74, 0.68), hot))
+const glowOf = (warm: number, hot: number): vec3 => vec3(mix(mix(vec3(0.05, 0.34, 0.36), vec3(0.4, 0.24, 0.06), warm), vec3(0.42, 0.09, 0.1), hot))
+const gloomOf = (warm: number, hot: number): vec3 => vec3(mix(mix(vec3(0.0, 0.075, 0.115), vec3(0.085, 0.045, 0.02), warm), vec3(0.09, 0.012, 0.03), hot))
+const lensOf = (warm: number, hot: number): vec3 => vec3(mix(mix(vec3(0.78, 1.08, 1.05), vec3(1.08, 0.98, 0.74), warm), vec3(1.12, 0.8, 0.78), hot))
 
-  // 바닥 모래: 낮은 대비의 완만한 둔덕
-  const dune = 0.5 + 0.5 * sin(q.x * 0.035 + 2 * sin(q.x * 0.009))
-  const sand = vec3(mix(vec3(0.085, 0.08, 0.07), vec3(0.13, 0.12, 0.1), dune) * (0.55 + 0.45 * clamp(q.y / FLOOR, 0, 1)))
-  c = mix(c, sand, smoothstep(FLOOR + 2, FLOOR - 2, q.y + 4 * sin(q.x * 0.01)))
-
-  // 조약돌: 90pt마다 하나씩(셋 중 둘꼴), 모래에 반쯤 묻힘. 위쪽이 밝다
-  const cell = floor(q.x / 90)
-
-  if (q.y < FLOOR + 14 && hash(cell * 1.7 + 3) > 0.35) {
-    const pr = 5 + 9 * hash(cell * 2.3 + 1)
-    const pc = vec2((cell + 0.2 + 0.6 * hash(cell * 3.1 + 2)) * 90, FLOOR - pr * 0.3)
-    const pd = length(vec2((q.x - pc.x) / 1.5, q.y - pc.y)) - pr
-    const stone = vec3(mix(vec3(0.07, 0.075, 0.08), vec3(0.15, 0.14, 0.125), hash(cell * 5.3)))
-    const lit = clamp(((q.y - pc.y) / pr) * 0.5 + 0.5, 0, 1)
-
-    c = mix(c, vec3(stone * (0.9 + 1.1 * lit)), smoothstep(1, -1, pd))
-  }
-
-  // 양쪽 끝 바위
-  const rs = clamp(size.y / 900, 0.8, 1.3)
-  const nearLeft = step(q.x, size.x * 0.04 + 80 * rs)
-  const nearRight = step(size.x * 0.955 - 70 * rs, q.x)
-
-  if (q.y < FLOOR + 50 * rs && nearLeft + nearRight > 0.5) {
-    const rd = mix(
-      rockShape(vec2(size.x * 0.955 - q.x, q.y - FLOOR), rs * 0.8),
-      rockShape(vec2(q.x - size.x * 0.04, q.y - FLOOR), rs),
-      nearLeft,
-    )
-    const rockLit = clamp((q.y - FLOOR) / (60 * rs), 0, 1)
-    const rock = vec3(mix(vec3(0.07, 0.08, 0.085), vec3(0.21, 0.215, 0.205), rockLit))
-
-    c = mix(c, vec3(rock + vec3(0.25, 0.32, 0.32) * exp(-abs(rd) / 1.2) * rockLit * 0.5), smoothstep(1, -1, rd))
-  }
-
-  // 왼쪽: 떠 있는 유리 큐브
-  const ll = rot(vec2(q - objL.xy), objL.z)
-  const dl = cubeShape(ll, objL.w)
-
-  if (dl < 6) {
-    const nl = rot(vec2(cubeShape(vec2(ll + vec2(1, 0)), objL.w) - dl, cubeShape(vec2(ll + vec2(0, 1)), objL.w) - dl), -objL.z)
-    c = glassShade(c, dl, vec2(nl / max(length(nl), 0.0001)), clamp(ll.y / (60 * objL.w) + 0.5, 0, 1))
-  }
-
-  return c
-}
+// 깊이에 따른 어두움 0~1
+const depthTone = (below: number, top: number): number => pow(clamp(below / (max(top, 1) * 0.9 + 20), 0, 1), 0.65)
 
 // ── 화면 ────────────────────────────────────────────────────
+// 칸 무늬는 도트 격자에 맞추고, 움직임은 칸에 맞추지 않는다(맞추면 뚝뚝 끊겨 보인다).
 const tide = picture(p => {
+  const c = cellOf()
   const x = p.point.x
   const y = p.point.y
-  const h = size.y
-  const quiet = 0.4 + 0.6 * marginOf(x)
+  const grid = vec2(floor((x - size.x * 0.5) / c), floor(y / c))
+  const midX = (grid.x + 0.5) * c + size.x * 0.5
+  const quiet = 0.45 + 0.55 * marginOf(x)
+  const base = clamp(v.level, 0.03, 1) * size.y
 
-  // 수면
-  const here = surfaceAt(x)
-  const top = here.x
-  const slope = here.y
-  const below = top - y
-  const inside = smoothstep(-1, 1, below)
+  // 수면: 칸마다 한 높이, 위아래로는 부드럽게
+  const here = surfaceAt(midX)
+  const below = here.x - y
+  const inside = step(0, below)
+  const deep = below / c
 
-  // 사용량 색: 청록 → 70% 호박 → 90% 빨강. 수면 쪽은 밝고, 바닥 쪽은 어둡다
-  const warm = smoothstep(0.6, 0.78, v.level)
-  const hot = smoothstep(0.85, 0.97, v.level)
-  const shallowC = vec3(mix(mix(vec3(0.07, 0.4, 0.4), vec3(0.42, 0.28, 0.07), warm), vec3(0.44, 0.11, 0.1), hot))
-  const deepC = vec3(mix(mix(vec3(0.008, 0.05, 0.06), vec3(0.06, 0.035, 0.01), warm), vec3(0.07, 0.015, 0.02), hot))
-  const rim = vec3(mix(mix(vec3(0.75, 1, 0.97), vec3(1, 0.9, 0.65), warm), vec3(1, 0.76, 0.72), hot))
-  const dn = clamp(below / (max(top, 1) * 0.85 + 40), 0, 1)
-  const depthN = clamp(below / 180, 0, 1)
+  const heat = warmth()
+  const rim = rimOf(heat.x, heat.y)
+  const glow = glowOf(heat.x, heat.y)
+  const gloom = gloomOf(heat.x, heat.y)
+  const lens = lensOf(heat.x, heat.y)
 
-  // 떠 있는 유리 큐브: 왼쪽 여백 가운데에서 수면을 타고 흔들린다
-  const leftEdge = columnEdges().x
-  const sl = clamp(leftEdge / 200, 0.7, 1.4)
-  const xl = leftEdge * 0.5
-  const base = clamp(v.level, 0.03, 1) * h
-  const fl = modes.at(vec2(MODES, 0))
-  const objL = vec4(xl, base + fl.r - 8 * sl, fl.b + 0.12, sl)
+  // 굴절: 물속 그림은 줄마다 조금씩 옆으로 밀린다. 수면이 기울면 더 밀린다
+  const wobble = (sin(grid.y * 0.21 + time * 0.9) * 0.55 - here.y * 16) * c * inside
+  const art = vec3(scene.sample(vec2(clamp((x + wobble) / size.x, 0.001, 0.999), y / size.y)).rgb)
 
-  // 굴절: 물속에선 수면 기울기만큼 뒤 그림이 밀려 보인다 (깊을수록 더)
-  const bend = vec2(-slope * (10 + 30 * depthN), -abs(slope) * 4)
-  const look = below > 0 ? vec2(p.point + bend) : p.point
-  const scenery = room(look, objL)
+  // 물 몸통: 깊이를 여섯 단계로 나누고 점무늬로 잇는다
+  const dn = depthTone(below, here.x)
+  const tone = clamp(floor(dn * 6 + bayer(grid)) / 6, 0, 1)
+  const tint = vec3(mix(glow, gloom, tone))
+  let water = vec3(art * lens * mix(1.0, 0.82, tone) + tint * 0.62)
 
-  // 물 몸통: 뒤 그림 위에 색을 덮되 깊을수록 덜 비친다
-  const tint = vec3(mix(shallowC, deepC, pow(dn, 0.6)))
-  const see = mix(0.38, 0.16, dn)
-  let water = vec3(mix(tint, vec3(scenery * 1.4 + tint * 0.3), see))
+  // 수면에서 비스듬히 내려오는 빛줄기
+  const beam = grid.x + grid.y * 0.42
+  const shaft = pow(0.5 + 0.5 * sin(beam * 0.075 + 2 * sin(beam * 0.021 + time * 0.1)), 4) + 0.5 * pow(0.5 + 0.5 * sin(beam * 0.19 - time * 0.16), 6)
+  water = vec3(water + glow * shaft * (1 - tone) * 0.62 * quiet)
 
-  // 수면에서 내려오는 부드러운 세로 빛줄기 (아주 느리게 흔들림)
-  const shaft = pow(0.5 + 0.5 * sin(look.x * 0.018 + 2.2 * sin(look.x * 0.0035 + time * 0.18) + time * 0.08), 3) * exp(-max(below, 0) / 140)
-  water = vec3(water + shallowC * shaft * 0.55 * quiet)
+  // 바닥에 어른거리는 물그림자
+  if (grid.y < 25) {
+    const net = sin(grid.x * 0.33 + 1.7 * sin(grid.y * 0.5 + time * 0.5) + time * 0.35) * sin(grid.x * 0.21 - grid.y * 0.7 - time * 0.42)
 
-  // 수초: 그려 둔 수초밭을 가져온다. 물이 얕으면 긴 잎의 위쪽만 눌러 수면 아래에 두고(아래쪽 잎은 제 모양),
-  // 가운데 글 열에서는 수초밭을 모래 밑으로 내려 잎끝만 드문드문 올라오게 한다.
-  // 위로 갈수록 크게, 옆 포기와 조금씩 어긋나게 천천히 흔들린다. 물고기는 그 앞을 지난다
-  if (below > 0) {
-    const avail = max(base - FLOOR - 8, 1)
-    const yrel = look.y - FLOOR
-    const part = yrel / avail
-    const up = yrel * (1 + max(TALLEST / avail - 1, 0) * part * part) + (1 - marginOf(look.x)) * (TALLEST - 90)
-    const high = clamp(yrel / min(avail, TALLEST), 0, 1)
-    const swayX = (5 + 9 * high) * high * sin(time * 0.6 + look.x * 0.013 + high * 2.2)
-    const shown = step(up, TALLEST) * smoothstep(-5, -1, yrel) * smoothstep(20, 50, avail)
-    const plant = vec4(garden.sample(vec2((look.x + swayX) / size.x, (FLOOR + up) / BED)) * shown)
-    const veil = 0.2 + 0.35 * dn
-
-    water = vec3(water * (1 - plant.a) + plant.rgb * (1 - veil) + tint * plant.a * veil)
+    water = vec3(water + (rim * 0.1 + art * 0.35) * smoothstep(0.45, 0.8, abs(net)) * smoothstep(25, 18, grid.y) * (1 - 0.5 * tone))
   }
 
-  // 물고기: 뒷벽보다 앞에 있어 물빛에 덜 가린다. 물이 얕으면 사라진다
-  const shallow = smoothstep(FLOOR + 30, FLOOR + 70, base)
-
-  // 이 점에 가장 가까운 한 마리만 그린다 (겹칠 땐 가까운 쪽이 보인다)
-  let near = modes.at(vec2(FISH0, 0))
-  let nearJ = 0
-
-  for (let j = 1; j < FISH; j++) {
-    const other = modes.at(vec2(FISH0 + j, 0))
-    const closer = step(length(vec2(look - other.rg)), length(vec2(look - near.rg)))
-
-    near = mix(near, other, closer)
-    nearJ = mix(nearJ, j, closer)
-  }
-
-  const rel = vec2(look - near.rg)
-
-  if (dot(rel, rel) < 6400) {
-    const fp = fishPaint(rel, near, nearJ)
-
-    water = mix(water, vec3(mix(fp.rgb, tint, 0.2 + 0.4 * dn)), fp.a * shallow * inside)
-  }
-
-  // 수면 바로 아래 밝은 층 + 옅은 안쪽 반사선
-  water = vec3(water + shallowC * 0.45 * exp(-max(below, 0) / 22) + rim * 0.1 * exp(-abs(below - 6) / 1.6))
-
-  // 기포: 가운데는 투명하고 테두리가 밝은 작은 구슬, 수면에 닿으면 터진다
+  // 기포: 동그란 도트 고리
   for (let j = 0; j < STREAMS; j++) {
-    if (abs(x - streamX(j)) < 12) {
+    if (abs(x - streamX(j)) < 5 * c) {
       for (let b = 0; b < 3; b++) {
         const bb = bubble(j, b)
-        const ceiling = clamp(v.level, 0.03, 1) * h + shapeAt(bb.x).x
-        const alive = bb.w * step(bb.y + bb.z, ceiling)
-        const bd = length(vec2(p.point - bb.xy)) - bb.z
-        const shine = exp(-length(vec2(p.point - bb.xy - vec2(-0.35, 0.35) * bb.z)) / 0.7)
+        const alive = bb.w * step(bb.y + bb.z, base + shapeAt(bb.x).x)
+        const at = vec2(floor(vec2(p.point - bb.xy) / c + 0.5))
+        const big = 0.8 + step(3, bb.z) * 0.9
+        const ring = step(abs(length(at) - big), 0.62)
+        const shine = step(length(vec2(at - vec2(-1, 1) * floor(big + 0.3))), 0.1)
 
-        water = vec3(water + rim * (exp(-abs(bd) / 0.6) * 0.5 + smoothstep(0.5, -0.5, bd) * 0.06 + shine * 0.4) * alive)
+        water = mix(water, vec3(mix(water, rim, 0.6)), ring * alive)
+        water = mix(water, vec3(1, 1, 1), shine * alive * 0.9)
       }
     }
   }
 
-  // 물 밖: 뒷벽 그대로(물 밖에선 look = 제자리), 수면 바로 위엔 물빛이 살짝 번진다
-  const air = vec3(scenery + shallowC * 0.1 * exp(-max(-below, 0) / 16))
+  // 수면: 밝은 한 칸, 그 아래 옅은 칸, 드문드문 반짝이는 토막
+  const glint = step(0.55, sin(grid.x * 0.23 + time * 0.5) * sin(grid.x * 0.071 - time * 0.3 + 1))
+  water = vec3(water + glow * 0.55 * step(deep, 5) + glow * 0.5 * step(deep, 2))
+  water = mix(water, rim, glint * step(abs(deep - 3.5), 0.5) * 0.45)
+
+  // 물 밖: 조금 어둡게 두어 물이 도드라지게 한다. 수면 바로 위엔 물빛이 비친다
+  const air = vec3(art * 0.7 + glow * 0.16 * step(-deep, 3))
   let color = mix(air, water, inside)
 
-  // 수면선(메니스커스): 선명한 밝은 선 + 번지는 빛, 기울수록 더 밝게. 뾰족한 물마루엔 거품
-  const steep = clamp(abs(slope) * 1.4, 0, 1)
-  color = vec3(color + rim * 0.22 * exp(-abs(below) / 4) * (0.7 + 0.6 * steep))
-  color = mix(color, vec3(mix(rim, vec3(1), 0.35)), exp(-abs(below) / 0.9) * (0.6 + 0.3 * steep))
-  const foam = smoothstep(0.7, 0.35, here.z) * exp(-abs(below) / 3.5)
-  color = mix(color, vec3(0.92, 1, 0.98), foam * 0.55)
+  color = mix(color, vec3(mix(rim, vec3(1, 1, 1), 0.2)), step(abs(deep - 0.5), 0.5) * 0.92)
 
-  // 주간 물때: 얇고 은은한 실선
-  const wy = clamp(v.week, 0, 1) * h
+  // 주간 물때: 유리에 남은 점선
+  const wy = floor((clamp(v.week, 0, 1) * size.y) / c)
   const wwarm = smoothstep(0.6, 0.78, v.week)
   const whot = smoothstep(0.85, 0.97, v.week)
-  const markColor = mix(mix(vec3(0.7, 0.78, 0.84), vec3(0.95, 0.7, 0.3), wwarm), vec3(0.95, 0.4, 0.38), whot)
-  const mark = (1 - smoothstep(0.4, 1.4, abs(y - wy))) * step(0.005, v.week)
-  color = mix(color, markColor, mark * (0.3 - 0.1 * inside))
+  const markColor = mix(mix(vec3(0.75, 0.86, 0.9), vec3(0.95, 0.7, 0.3), wwarm), vec3(0.95, 0.4, 0.38), whot)
+  const mark = step(abs(grid.y - wy), 0.1) * step(mod(grid.x, 6), 2.5) * step(0.005, v.week)
 
-  return vec4(color, 1)
+  return vec4(mix(color, markColor, mark * 0.3), 1)
 })
+
+// ── 물고기와 오리: 제자리 네모 안에서만 그린다 (화면 전체에서 계산하면 약한 GPU가 못 버틴다) ──
+const school = shapes(
+  { count: 4, instances: FISH, cover: 0.3, draw: 'strip', blend: 'over' },
+  (vertex, instance) => {
+    const f = modes.at(vec2(FISH0 + instance, 0))
+    const reach = 20 * fishScale() * cellOf()
+    const cornerX = f.r + (mod(vertex, 2) * 2 - 1) * reach
+    const cornerY = f.g + (floor(vertex / 2) * 2 - 1) * reach
+
+    return { at: vec4((cornerX / size.x) * 2 - 1, (cornerY / size.y) * 2 - 1, 0, 1), a: vec4(instance, 0, 0, 0) }
+  },
+  s => {
+    // 자리는 부드럽게 흐르고, 몸짓은 도트 칸 위에서 그린다
+    const j = floor(s.a.x + 0.5)
+    const x = s.point.x
+    const y = s.point.y
+    const scaleNow = fishScale() * cellOf()
+    const f = modes.at(vec2(FISH0 + j, 0))
+    const swim = modes.at(vec2(FISH0 + FISH + j, 0))
+    const info = SPRITES.at(j)
+    // 오르내릴 때 머리를 그쪽으로 든다
+    const lean = clamp(f.a / max(abs(f.b), 24), -0.45, 0.45) * (step(0, f.b) * 2 - 1)
+    const cx = floor((x - f.r) / scaleNow) + 0.5
+    const cell = vec2(cx, floor((y - f.g) / scaleNow - floor(cx * lean * 0.6 + 0.5)) + 0.5)
+    const rear = fishPart(cell, swim.b, -1, j, swim, info)
+    const front = fishPart(cell, swim.g, 1, j, swim, info)
+    const fin = paddle(cell, j, swim, info)
+    const body = mix(rear, front, front.a)
+    const face = facing(cell, j, swim, info)
+    const look = mix(mix(body, fin, fin.a), face, face.a)
+    const below = surfaceAt(x).x - y
+    const heat = warmth()
+    const tint = vec3(mix(glowOf(heat.x, heat.y), gloomOf(heat.x, heat.y), depthTone(below, below + y)))
+    const alpha = look.a * step(cellOf(), below)
+
+    return vec4(vec3(look.rgb * mix(vec3(1, 1, 1), lensOf(heat.x, heat.y), 0.45) + tint * 0.14) * alpha, alpha)
+  },
+)
+
+const floating = shapes(
+  { count: 4, instances: 1, cover: 0.1, draw: 'strip', blend: 'over' },
+  (vertex, _instance) => {
+    const reach = 18 * cellOf()
+    const cornerX = duckX() + (mod(vertex, 2) * 2 - 1) * reach
+    const cornerY = clamp(v.level, 0.03, 1) * size.y + modes.at(vec2(MODES, 0)).r + 5 * cellOf() + (floor(vertex / 2) * 2 - 1) * reach
+
+    return { at: vec4((cornerX / size.x) * 2 - 1, (cornerY / size.y) * 2 - 1, 0, 1) }
+  },
+  s => {
+    // 고무 오리: 수면을 타고 흔들리고, 물에 잠긴 밑은 물빛을 띤다
+    const c = cellOf()
+    const fl = modes.at(vec2(MODES, 0))
+    const duck = SPRITES.at(DUCK)
+    const away = vec2(vec2(s.point.x - duckX(), s.point.y - clamp(v.level, 0.03, 1) * size.y - fl.r - 5 * c) / c)
+    const turnedX = cos(fl.b) * away.x + sin(fl.b) * away.y
+    const turnedY = cos(fl.b) * away.y - sin(fl.b) * away.x
+    const d = sprite(vec2(turnedX + duck.x * 0.5, duck.y * 0.5 - turnedY), duck)
+    const deep = (surfaceAt(s.point.x).x - s.point.y) / c
+    const heat = warmth()
+    const wet = vec3(d.rgb * lensOf(heat.x, heat.y) * 0.55 + glowOf(heat.x, heat.y) * 0.8)
+    const alpha = d.a * (1 - step(abs(deep - 0.5), 0.5) * 0.75)
+
+    return vec4(vec3(mix(d.rgb, wet, step(1, deep))) * alpha, alpha)
+  },
+)
 
 // ── 물보라: 누를 때마다 물방울 16개가 수면에서 튀었다 떨어진다 ──
 const spray = shapes(
@@ -684,18 +668,16 @@ const spray = shapes(
 
     return {
       at: vec4((dropX / size.x) * 2 - 1, (dropY / size.y) * 2 - 1, 0, 1),
-      size: clamp((2 + 3 * s2) / px, 1, 64),
+      size: clamp((cellOf() * (1 + step(0.7, s2))) / px, 1, 64),
       a: vec4(1 - smoothstep(0.7, 1.1, t), 0, 0, 0),
     }
   },
   s => {
-    // 물방울: 가운데는 투명하고 테두리가 밝은 작은 렌즈
-    const r = length(s.coord - 0.5)
-    const lens = smoothstep(0.5, 0.36, r) * (0.35 + 0.65 * smoothstep(0.2, 0.42, r))
-    const alpha = lens * s.a.x * 0.9
+    // 물방울: 도트 한 칸, 왼쪽 위가 밝다
+    const lit = 0.8 + 0.2 * step(s.coord.x, 0.5)
 
-    return vec4(vec3(0.82, 0.98, 1) * alpha, alpha)
+    return vec4(vec3(vec3(0.72, 0.95, 1) * lit) * s.a.x, s.a.x)
   },
 )
 
-export default shader({ fps: 30, passes: [modes, surface, garden, tide, spray] })
+export default shader({ fps: 30, passes: [modes, surface, tide, school, floating, spray] })
