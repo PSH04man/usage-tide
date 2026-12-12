@@ -1,16 +1,20 @@
 import type { EngineInterface, Register, SessionRateLimit, ThemeSetArgs } from 'claude-code'
+import { TREE_SCENE } from './tree-scene'
 
 // 배경 종류. 고른 값은 $.store에 남아 다음 세션도 같은 배경으로 켜진다.
-type Choice = 'village' | 'aquarium' | 'off'
+type Choice = 'village' | 'tree' | 'aquarium' | 'off'
 
 const COMMAND = 'backdrop'
-const ORDER: readonly Choice[] = ['village', 'aquarium', 'off']
-const NAMES: Record<Choice, string> = { village: '눈 마을', aquarium: '어항', off: '끄기' }
+const ORDER: readonly Choice[] = ['village', 'tree', 'aquarium', 'off']
+const NAMES: Record<Choice, string> = { village: '눈 마을', tree: '트리', aquarium: '어항', off: '끄기' }
 const WORDS = new Map<string, Choice>(Object.entries({
   눈: 'village',
   마을: 'village',
   snow: 'village',
   village: 'village',
+  트리: 'tree',
+  크리스마스: 'tree',
+  tree: 'tree',
   어항: 'aquarium',
   물: 'aquarium',
   fish: 'aquarium',
@@ -21,12 +25,17 @@ const WORDS = new Map<string, Choice>(Object.entries({
 
 const SCENES: Record<Exclude<Choice, 'off'>, string> = {
   village: 'usage-tide',
+  tree: 'usage-tide-tree',
   aquarium: 'usage-tide-aquarium',
 }
 
 const LOOKS: Record<Exclude<Choice, 'off'>, ThemeSetArgs> = {
   village: {
     backdrop: { scene: SCENES.village, glass: { blur: 14, tint: '#0b1230', opacity: 0.34 } },
+    overrideColorScheme: 'dark',
+  },
+  tree: {
+    backdrop: { scene: SCENES.tree, glass: { blur: 14, tint: '#0d0c24', opacity: 0.34 } },
     overrideColorScheme: 'dark',
   },
   aquarium: {
@@ -42,7 +51,7 @@ let week = 0
 let usageText: string | undefined
 
 function isChoice(value: unknown): value is Choice {
-  return value === 'village' || value === 'aquarium' || value === 'off'
+  return value === 'village' || value === 'tree' || value === 'aquarium' || value === 'off'
 }
 
 function percentOf(limits: readonly SessionRateLimit[], kind: string): number | undefined {
@@ -124,7 +133,7 @@ function showStatus($: EngineInterface): void {
     return
   }
 
-  const icon = choice === 'aquarium' ? '🌊 ' : choice === 'village' ? '❄️ ' : ''
+  const icon = choice === 'aquarium' ? '🌊 ' : choice === 'village' ? '❄️ ' : choice === 'tree' ? '🎄 ' : ''
 
   $.ui.status(`${icon}${usageText}`)
 }
@@ -176,8 +185,8 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: COMMAND,
-      description: '배경 바꾸기: 눈(마을) · 어항 · 끄기 · 켜기. 이름 없이 쓰면 다음 배경으로 넘어간다',
-      argumentHint: '눈 | 어항 | 끄기 | 켜기',
+      description: '배경 바꾸기: 눈(마을) · 트리 · 어항 · 끄기 · 켜기. 이름 없이 쓰면 다음 배경으로 넘어간다',
+      argumentHint: '눈 | 트리 | 어항 | 끄기 | 켜기',
       immediate: true,
     })
 
@@ -212,7 +221,7 @@ export const register: Register = on => {
       wanted = WORDS.get(word) ?? 'village'
     } else {
       return {
-        text: `모르는 이름: ${word}. 쓸 수 있는 것: 눈 · 어항 · 끄기 · 켜기 (지금: ${NAMES[choice]})`,
+        text: `모르는 이름: ${word}. 쓸 수 있는 것: 눈 · 트리 · 어항 · 끄기 · 켜기 (지금: ${NAMES[choice]})`,
         isTextDisplayOnly: true,
       }
     }
@@ -258,6 +267,9 @@ export const register: Register = on => {
           />
         </Shader>
       )
+    }
+    if (e.props.scene === SCENES.tree) {
+      return <Svg source={TREE_SCENE} alt="눈 내리는 밤, 크리스마스 트리와 눈사람과 가로등" isInteractive />
     }
     if (e.props.scene === SCENES.aquarium) {
       return (

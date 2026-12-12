@@ -85,3 +85,13 @@ test('/backdrop 끄기·켜기·순환', async ($, on) => {
   ])
   expect(box.store.get('scene')).toBe('off')
 })
+
+test('/backdrop 트리', async ($, on) => {
+  const box = engine(on, undefined)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const tree = await run($, '트리')
+  expect(tree.text).toContain('트리')
+  expect(box.store.get('scene')).toBe('tree')
+  expect(box.themes).toEqual(['usage-tide', 'usage-tide-tree'])
+})
