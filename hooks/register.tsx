@@ -58,6 +58,18 @@ let lastOn: Choice = 'aquarium'
 let level = 0
 let week = 0
 let usageText: string | undefined
+// 마지막으로 만든 난주 어항. 사용량이 그대로면 같은 글자를 돌려줘 헤엄이 끊기지 않는다
+let pond = { key: '', source: '' }
+
+function pondSource(): string {
+  const key = `${level}:${week}`
+
+  if (pond.key !== key) {
+    pond = { key, source: pondScene(level, week, Date.now()) }
+  }
+
+  return pond.source
+}
 
 function isChoice(value: unknown): value is Choice {
   return value === 'aquarium' || value === 'pond' || value === 'tree' || value === 'off'
@@ -226,7 +238,7 @@ export const register: Register = on => {
     if (e.props.scene === SCENES.pond) {
       return (
         <Svg
-          source={pondScene(level, week)}
+          source={pondSource()}
           alt={`5시간 사용량 ${percent}%만큼 물이 찬 어항, 난주와 콩복어, 주간 ${weekPercent}% 높이의 달팽이`}
           isInteractive
         />
