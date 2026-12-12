@@ -6,6 +6,7 @@ import { pondScene } from './pond-scene'
 function engine(on: On, saved: unknown, last?: string) {
   const store = new Map<string, unknown>()
   const themes: string[] = []
+  const aliases: string[] = []
 
   if (saved !== undefined) {
     store.set('session:s1', saved)
@@ -20,7 +21,11 @@ function engine(on: On, saved: unknown, last?: string) {
 
     return { value: undefined }
   })
-  on('command.register', () => ({ value: { command: 'backdrop' } }))
+  on('command.register', (_, e) => {
+    aliases.push(...(e.aliases ?? []))
+
+    return { value: { command: 'backdrop' } }
+  })
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
   on('store.set', (_, e) => {
     store.set(e.key, e.value)
@@ -41,7 +46,7 @@ function engine(on: On, saved: unknown, last?: string) {
   on('session.usage', () => ({ value: { rateLimits: [], startedAt: 0, context: undefined } } as never))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
 
-  return { store, themes }
+  return { store, themes, aliases }
 }
 
 // 사람이 /backdrop <말>을 친 것처럼 돌린다.
@@ -128,6 +133,12 @@ test('/backdrop 끄기·켜기·순환', async ($, on) => {
     'usage-tide-pond',
   ])
   expect(box.store.get('session:s1')).toBe('pond')
+})
+
+test('/usage-tide 로도 부를 수 있다', async ($, on) => {
+  const box = engine(on, undefined)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(box.aliases).toEqual(['usage-tide'])
 })
 
 test('/backdrop 트리', async ($, on) => {

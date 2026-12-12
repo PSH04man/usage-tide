@@ -168,6 +168,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: COMMAND,
+      aliases: ['usage-tide'],
       description: '배경 바꾸기: 어항 · 난주(어항) · 트리 · 끄기 · 켜기. 이름 없이 쓰면 다음 배경으로 넘어간다',
       argumentHint: '어항 | 난주 | 트리 | 끄기 | 켜기',
       immediate: true,
