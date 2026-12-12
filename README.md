@@ -15,4 +15,4 @@ claude plugin install usage-tide --marketplace PSH04man/usage-tide
 ```
 
 데스크톱 앱에서는 입력창 옆 + → Plugins → Add marketplace `PSH04man/usage-tide` → Add plugin.
-비공개 저장소라 GitHub에 로그인된 컴퓨터에서만 설치된다.
+Claude 데스크톱 앱의 Code 탭에서만 보인다. 앱을 최신으로 업데이트하고, 설치한 뒤 새 세션을 연다.
