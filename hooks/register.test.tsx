@@ -1,5 +1,6 @@
 import type { On } from 'claude-code'
 import { type Engine, expect, test } from 'claude-code/testing'
+import { pondScene } from './pond-scene'
 
 // 엔진 대신 store·theme 호출을 받아 적는다.
 function engine(on: On, saved: unknown, last?: string) {
@@ -48,31 +49,31 @@ function run($: Engine, args: string) {
   return $.command.run({ command: 'backdrop', args } as never)
 }
 
-test('처음엔 눈 마을로 켜진다', async ($, on) => {
+test('처음엔 어항으로 켜진다', async ($, on) => {
   const first = engine(on, undefined)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(first.themes).toEqual(['usage-tide'])
+  expect(first.themes).toEqual(['usage-tide-aquarium'])
 })
 
 test('새 세션은 지난 세션의 다음 배경으로 켜진다', async ($, on) => {
-  const box = engine(on, undefined, 'village')
+  const box = engine(on, undefined, 'aquarium')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(box.themes).toEqual(['usage-tide-aquarium'])
-  expect(box.store.get('lastAuto')).toBe('aquarium')
-  expect(box.store.get('session:s1')).toBe('aquarium')
+  expect(box.themes).toEqual(['usage-tide-pond'])
+  expect(box.store.get('lastAuto')).toBe('pond')
+  expect(box.store.get('session:s1')).toBe('pond')
 })
 
-test('트리 다음은 눈 마을로 돌아간다', async ($, on) => {
+test('트리 다음은 어항으로 돌아간다', async ($, on) => {
   const box = engine(on, undefined, 'tree')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(box.themes).toEqual(['usage-tide'])
+  expect(box.themes).toEqual(['usage-tide-aquarium'])
 })
 
 test('다시 연 세션은 순서를 넘기지 않는다', async ($, on) => {
-  const box = engine(on, 'tree', 'village')
+  const box = engine(on, 'tree', 'aquarium')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(box.themes).toEqual(['usage-tide-tree'])
-  expect(box.store.get('lastAuto')).toBe('village')
+  expect(box.store.get('lastAuto')).toBe('aquarium')
 })
 
 test('오래된 세션 기록은 200개까지만 남긴다', async ($, on) => {
@@ -83,7 +84,7 @@ test('오래된 세션 기록은 200개까지만 남긴다', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const kept = [...box.store.keys()].filter(key => key.startsWith('session:'))
   expect(kept.length).toBe(200)
-  expect(box.store.get('session:s1')).toBe('village')
+  expect(box.store.get('session:s1')).toBe('aquarium')
   expect(box.store.has('session:old0')).toBe(false)
 })
 
@@ -113,20 +114,20 @@ test('/backdrop 끄기·켜기·순환', async ($, on) => {
   expect(on1.text).toContain('어항')
 
   const next = await run($, '')
-  expect(next.text).toContain('끄기')
+  expect(next.text).toContain('난주')
 
   const bad = await run($, 'constructor')
   expect(bad.text).toContain('모르는 이름')
 
   expect(box.themes).toEqual([
-    'usage-tide',
-    'cleared',
     'usage-tide-aquarium',
     'cleared',
     'usage-tide-aquarium',
     'cleared',
+    'usage-tide-aquarium',
+    'usage-tide-pond',
   ])
-  expect(box.store.get('session:s1')).toBe('off')
+  expect(box.store.get('session:s1')).toBe('pond')
 })
 
 test('/backdrop 트리', async ($, on) => {
@@ -136,5 +137,23 @@ test('/backdrop 트리', async ($, on) => {
   const tree = await run($, '트리')
   expect(tree.text).toContain('트리')
   expect(box.store.get('session:s1')).toBe('tree')
-  expect(box.themes).toEqual(['usage-tide', 'usage-tide-tree'])
+  expect(box.themes).toEqual(['usage-tide-aquarium', 'usage-tide-tree'])
+})
+
+test('없어진 눈 마을이 저장돼 있으면 남은 배경으로 켜진다', async ($, on) => {
+  const box = engine(on, 'village', 'village')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(box.themes).toEqual(['usage-tide-aquarium'])
+  expect(box.store.get('session:s1')).toBe('aquarium')
+})
+
+test('난주 어항: 크기 한도 안이고 물·달팽이 높이가 사용량을 따른다', () => {
+  for (const [level, week] of [[0, 0], [0.6, 0.35], [1, 1]] as const) {
+    const scene = pondScene(level, week)
+    expect(scene.length < 131072).toBe(true)
+    expect(/NaN|undefined|\$\{/.test(scene)).toBe(false)
+  }
+  expect(pondScene(0, 0)).toContain('y="60%"')
+  expect(pondScene(1, 0)).toContain('y="4%"')
+  expect(pondScene(0.5, 0) === pondScene(0.5, 1)).toBe(false)
 })
