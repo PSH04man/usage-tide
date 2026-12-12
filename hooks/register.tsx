@@ -275,7 +275,7 @@ export const register: Register = on => {
       return (
         <Svg
           source={seoulSource()}
-          alt={`서울 야경: 달과 남산타워, 한강 다리, 5시간 사용량 ${percent}%만큼 아래층부터 불이 켜진 롯데월드타워, 주간 ${weekPercent}%만큼 붉어진 남산타워 전망대 불빛`}
+          alt={`서울 야경: 달과 남산타워, 한강 다리, 5시간 사용량 ${percent}%만큼 아래층부터 불이 켜진 롯데월드타워, 주간 사용량 ${weekPercent}%(70%를 넘으면 남산타워 기둥에 붉은 조명이 켜진다)`}
           isInteractive
         />
       )

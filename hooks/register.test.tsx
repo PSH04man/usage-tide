@@ -190,7 +190,7 @@ test('/backdrop 서울', async ($, on) => {
   expect(box.themes).toEqual(['usage-tide-aquarium', 'usage-tide-seoul'])
 })
 
-test('서울 야경: 크기 한도 안이고 타워 불빛·전망대 색이 사용량을 따른다', () => {
+test('서울 야경: 크기 한도 안이고 롯데타워 불빛과 남산타워 조명이 사용량을 따른다', () => {
   for (const [level, week] of [[0, 0], [0.6, 0.35], [1, 1], [2, -1]] as const) {
     const scene = seoulScene(level, week)
     expect(scene.length < 131072).toBe(true)
@@ -198,6 +198,9 @@ test('서울 야경: 크기 한도 안이고 타워 불빛·전망대 색이 사
   }
   expect(seoulScene(0, 0).length < seoulScene(0.5, 0).length).toBe(true)
   expect(seoulScene(0.5, 0).length < seoulScene(1, 0).length).toBe(true)
-  expect(seoulScene(0, 0)).toContain('stroke="#ffd36a"/><g class="bk">')
-  expect(seoulScene(0, 1)).toContain('stroke="#ff5a36"/><g class="bk">')
+  // 남산타워: 주간 70%까지는 색이 없고, 넘으면 주황에서 빨강으로 진해진다
+  expect(seoulScene(0, 0) === seoulScene(0, 0.7)).toBe(true)
+  expect(seoulScene(0, 0.7)).not.toContain('id="gh"')
+  expect(seoulScene(0, 0.85)).toContain('stroke="#ff6434" opacity="0.60"')
+  expect(seoulScene(0, 1)).toContain('stroke="#ff2e3a" opacity="0.90"')
 })
