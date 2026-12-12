@@ -159,8 +159,8 @@ test('난주 어항: 크기 한도 안이고 물·달팽이 높이가 사용량�
 })
 
 test('난주 어항: 그림을 다시 만들어도 물고기는 지난 시각만큼 나아간 자리에 있다', () => {
-  // 왼쪽 난주(gp)의 시작 지연: 10초 뒤에 만든 그림은 10초만큼 앞서 시작한다
-  const startOf = (now: number) => Number(/class="gp w" style="animation-delay:(-[\d.]+)s/.exec(pondScene(0.3, 0, now))?.[1])
+  // 첫 물고기의 시작 지연: 10초 뒤에 만든 그림은 10초만큼 앞서 시작한다
+  const startOf = (now: number) => Number(/class="go" style="animation-duration:\d+s;animation-delay:(-[\d.]+)s/.exec(pondScene(0.3, 0, now))?.[1])
 
   expect(Math.round(startOf(50_000) - startOf(60_000))).toBe(10)
 })

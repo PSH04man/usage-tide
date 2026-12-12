@@ -239,7 +239,7 @@ export const register: Register = on => {
       return (
         <Svg
           source={pondSource()}
-          alt={`5시간 사용량 ${percent}%만큼 물이 찬 어항, 난주와 콩복어, 주간 ${weekPercent}% 높이의 달팽이`}
+          alt={`5시간 사용량 ${percent}%만큼 물이 찬 어항, 난주·콩복어·베타·네온테트라·코리도라스, 주간 ${weekPercent}% 높이의 달팽이`}
           isInteractive
         />
       )
