@@ -1,19 +1,20 @@
 import type { EngineInterface, Register, SessionRateLimit, ThemeSetArgs } from 'claude-code'
 import { pondScene } from './pond-scene'
+import { seoulScene } from './seoul-scene'
 import { TANK_SCENE } from './tank-scene'
 import { TREE_SCENE } from './tree-scene'
 
 // 배경 종류. 새 세션마다 ROTATION 순서로 다음 배경이 켜지고,
 // 세션별 배경은 $.store에 남아 그 세션을 다시 열어도 같은 배경이다.
-type Choice = 'aquarium' | 'pond' | 'tree' | 'off'
+type Choice = 'aquarium' | 'pond' | 'tree' | 'seoul' | 'off'
 
 const COMMAND = 'backdrop'
-const ORDER: readonly Choice[] = ['aquarium', 'pond', 'tree', 'off']
-const ROTATION: readonly Choice[] = ['aquarium', 'pond', 'tree']
+const ORDER: readonly Choice[] = ['aquarium', 'pond', 'tree', 'seoul', 'off']
+const ROTATION: readonly Choice[] = ['aquarium', 'pond', 'tree', 'seoul']
 // 기억해 두는 세션 수. 넘으면 오래된 것부터 지운다.
 const KEPT = 200
 const PREFIX = 'session:'
-const NAMES: Record<Choice, string> = { aquarium: '어항', pond: '난주 어항', tree: '트리', off: '끄기' }
+const NAMES: Record<Choice, string> = { aquarium: '어항', pond: '난주 어항', tree: '트리', seoul: '서울', off: '끄기' }
 const WORDS = new Map<string, Choice>(Object.entries({
   난주: 'pond',
   '난주 어항': 'pond',
@@ -22,6 +23,10 @@ const WORDS = new Map<string, Choice>(Object.entries({
   트리: 'tree',
   크리스마스: 'tree',
   tree: 'tree',
+  서울: 'seoul',
+  야경: 'seoul',
+  '서울 야경': 'seoul',
+  seoul: 'seoul',
   어항: 'aquarium',
   물: 'aquarium',
   fish: 'aquarium',
@@ -33,6 +38,7 @@ const WORDS = new Map<string, Choice>(Object.entries({
 const SCENES: Record<Exclude<Choice, 'off'>, string> = {
   pond: 'usage-tide-pond',
   tree: 'usage-tide-tree',
+  seoul: 'usage-tide-seoul',
   aquarium: 'usage-tide-aquarium',
 }
 
@@ -43,6 +49,10 @@ const LOOKS: Record<Exclude<Choice, 'off'>, ThemeSetArgs> = {
   },
   tree: {
     backdrop: { scene: SCENES.tree, glass: { blur: 14, tint: '#0d0c24', opacity: 0.34 } },
+    overrideColorScheme: 'dark',
+  },
+  seoul: {
+    backdrop: { scene: SCENES.seoul, glass: { blur: 14, tint: '#0c0a0d', opacity: 0.34 } },
     overrideColorScheme: 'dark',
   },
   aquarium: {
@@ -71,8 +81,21 @@ function pondSource(): string {
   return pond.source
 }
 
+// 마지막으로 만든 서울 야경. 사용량이 그대로면 같은 글자를 돌려줘 움직임이 끊기지 않는다
+let seoul = { key: '', source: '' }
+
+function seoulSource(): string {
+  const key = `${level}:${week}`
+
+  if (seoul.key !== key) {
+    seoul = { key, source: seoulScene(level, week) }
+  }
+
+  return seoul.source
+}
+
 function isChoice(value: unknown): value is Choice {
-  return value === 'aquarium' || value === 'pond' || value === 'tree' || value === 'off'
+  return value === 'aquarium' || value === 'pond' || value === 'tree' || value === 'seoul' || value === 'off'
 }
 
 function percentOf(limits: readonly SessionRateLimit[], kind: string): number | undefined {
@@ -86,7 +109,7 @@ function showStatus($: EngineInterface): void {
     return
   }
 
-  const icon = choice === 'aquarium' ? '🌊 ' : choice === 'pond' ? '🐠 ' : choice === 'tree' ? '🎄 ' : ''
+  const icon = choice === 'aquarium' ? '🌊 ' : choice === 'pond' ? '🐠 ' : choice === 'tree' ? '🎄 ' : choice === 'seoul' ? '🌃 ' : ''
 
   $.ui.status(`${icon}${usageText}`)
 }
@@ -169,8 +192,8 @@ export const register: Register = on => {
     await $.command.register({
       name: COMMAND,
       aliases: ['usage-tide'],
-      description: '배경 바꾸기: 어항 · 난주(어항) · 트리 · 끄기 · 켜기. 이름 없이 쓰면 다음 배경으로 넘어간다',
-      argumentHint: '어항 | 난주 | 트리 | 끄기 | 켜기',
+      description: '배경 바꾸기: 어항 · 난주(어항) · 트리 · 서울(야경) · 끄기 · 켜기. 이름 없이 쓰면 다음 배경으로 넘어간다',
+      argumentHint: '어항 | 난주 | 트리 | 서울 | 끄기 | 켜기',
       immediate: true,
     })
 
@@ -202,7 +225,7 @@ export const register: Register = on => {
       wanted = WORDS.get(word) ?? 'aquarium'
     } else {
       return {
-        text: `모르는 이름: ${word}. 쓸 수 있는 것: 어항 · 난주 · 트리 · 끄기 · 켜기 (지금: ${NAMES[choice]})`,
+        text: `모르는 이름: ${word}. 쓸 수 있는 것: 어항 · 난주 · 트리 · 서울 · 끄기 · 켜기 (지금: ${NAMES[choice]})`,
         isTextDisplayOnly: true,
       }
     }
@@ -247,6 +270,15 @@ export const register: Register = on => {
     }
     if (e.props.scene === SCENES.tree) {
       return <Svg source={TREE_SCENE} alt="눈 내리는 밤, 크리스마스 트리와 눈사람과 가로등" isInteractive />
+    }
+    if (e.props.scene === SCENES.seoul) {
+      return (
+        <Svg
+          source={seoulSource()}
+          alt={`서울 야경: 달과 남산타워, 한강 다리, 5시간 사용량 ${percent}%만큼 아래층부터 불이 켜진 롯데월드타워, 주간 ${weekPercent}%만큼 붉어진 남산타워 전망대 불빛`}
+          isInteractive
+        />
+      )
     }
     if (e.props.scene === SCENES.aquarium) {
       return (

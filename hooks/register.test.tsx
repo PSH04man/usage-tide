@@ -1,6 +1,7 @@
 import type { On } from 'claude-code'
 import { type Engine, expect, test } from 'claude-code/testing'
 import { pondScene } from './pond-scene'
+import { seoulScene } from './seoul-scene'
 
 // 엔진 대신 store·theme 호출을 받아 적는다.
 function engine(on: On, saved: unknown, last?: string) {
@@ -68,10 +69,13 @@ test('새 세션은 지난 세션의 다음 배경으로 켜진다', async ($, o
   expect(box.store.get('session:s1')).toBe('pond')
 })
 
-test('트리 다음은 어항으로 돌아간다', async ($, on) => {
+test('트리 다음은 서울이고, 서울 다음은 어항으로 돌아간다', async ($, on) => {
   const box = engine(on, undefined, 'tree')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(box.themes).toEqual(['usage-tide-aquarium'])
+  expect(box.themes).toEqual(['usage-tide-seoul'])
+  box.store.delete('session:s1')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(box.themes).toEqual(['usage-tide-seoul', 'usage-tide-aquarium'])
 })
 
 test('다시 연 세션은 순서를 넘기지 않는다', async ($, on) => {
@@ -174,4 +178,26 @@ test('난주 어항: 그림을 다시 만들어도 물고기는 지난 시각만
   const startOf = (now: number) => Number(/class="go" style="animation-duration:\d+s;animation-delay:(-[\d.]+)s/.exec(pondScene(0.3, 0, now))?.[1])
 
   expect(Math.round(startOf(50_000) - startOf(60_000))).toBe(10)
+})
+
+test('/backdrop 서울', async ($, on) => {
+  const box = engine(on, undefined)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const seoul = await run($, '서울')
+  expect(seoul.text).toContain('서울')
+  expect(box.store.get('session:s1')).toBe('seoul')
+  expect(box.themes).toEqual(['usage-tide-aquarium', 'usage-tide-seoul'])
+})
+
+test('서울 야경: 크기 한도 안이고 타워 불빛·전망대 색이 사용량을 따른다', () => {
+  for (const [level, week] of [[0, 0], [0.6, 0.35], [1, 1], [2, -1]] as const) {
+    const scene = seoulScene(level, week)
+    expect(scene.length < 131072).toBe(true)
+    expect(/NaN|undefined|\$\{/.test(scene)).toBe(false)
+  }
+  expect(seoulScene(0, 0).length < seoulScene(0.5, 0).length).toBe(true)
+  expect(seoulScene(0.5, 0).length < seoulScene(1, 0).length).toBe(true)
+  expect(seoulScene(0, 0)).toContain('stroke="#ffd36a"/><g class="bk">')
+  expect(seoulScene(0, 1)).toContain('stroke="#ff5a36"/><g class="bk">')
 })
