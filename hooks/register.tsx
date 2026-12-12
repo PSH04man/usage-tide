@@ -1,11 +1,16 @@
 import type { EngineInterface, Register, SessionRateLimit, ThemeSetArgs } from 'claude-code'
 import { TREE_SCENE } from './tree-scene'
 
-// 배경 종류. 고른 값은 $.store에 남아 다음 세션도 같은 배경으로 켜진다.
+// 배경 종류. 새 세션마다 ROTATION 순서로 다음 배경이 켜지고,
+// 세션별 배경은 $.store에 남아 그 세션을 다시 열어도 같은 배경이다.
 type Choice = 'village' | 'tree' | 'aquarium' | 'off'
 
 const COMMAND = 'backdrop'
 const ORDER: readonly Choice[] = ['village', 'tree', 'aquarium', 'off']
+const ROTATION: readonly Choice[] = ['village', 'aquarium', 'tree']
+// 기억해 두는 세션 수. 넘으면 오래된 것부터 지운다.
+const KEPT = 200
+const PREFIX = 'session:'
 const NAMES: Record<Choice, string> = { village: '눈 마을', tree: '트리', aquarium: '어항', off: '끄기' }
 const WORDS = new Map<string, Choice>(Object.entries({
   눈: 'village',
@@ -46,6 +51,8 @@ const LOOKS: Record<Exclude<Choice, 'off'>, ThemeSetArgs> = {
 
 // 지금 배경, 5시간·주간 사용량(0~1)
 let choice: Choice = 'village'
+// 끄기 전에 켜져 있던 배경('켜기'가 되돌린다)
+let lastOn: Choice = 'village'
 let level = 0
 let week = 0
 let usageText: string | undefined
@@ -165,6 +172,9 @@ function apply($: EngineInterface, limits: readonly SessionRateLimit[]): void {
 // 고른 배경을 지금 세션에 건다. 'off'는 사람이 명령으로 고를 때만 지운다.
 async function show($: EngineInterface, next: Choice, isAsked: boolean): Promise<string | undefined> {
   choice = next
+  if (next !== 'off') {
+    lastOn = next
+  }
   if (next === 'off') {
     if (isAsked) {
       await $.theme.clear()
@@ -181,6 +191,33 @@ async function show($: EngineInterface, next: Choice, isAsked: boolean): Promise
   return set.isDrawn ? undefined : set.reason
 }
 
+// 이 세션의 배경: 전에 정해졌으면 그대로, 새 세션이면 지난 세션의 다음 것
+async function sceneOfSession($: EngineInterface): Promise<Choice> {
+  const key = PREFIX + (await $.session.id())
+  const saved = await $.store.get(key)
+
+  if (isChoice(saved)) {
+    return saved
+  }
+
+  const last = await $.store.get('lastAuto')
+  const index = isChoice(last) ? ROTATION.indexOf(last) : -1
+  const picked = ROTATION[(index + 1) % ROTATION.length] ?? 'village'
+
+  await $.store.set('lastAuto', picked)
+  await $.store.set(key, picked)
+
+  const keys = (await $.store.keys()).filter(name => name.startsWith(PREFIX))
+
+  for (const old of keys.slice(0, Math.max(0, keys.length - KEPT))) {
+    if (old !== key) {
+      await $.store.delete(old)
+    }
+  }
+
+  return picked
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -190,8 +227,7 @@ export const register: Register = on => {
       immediate: true,
     })
 
-    const saved = await $.store.get('scene')
-    const problem = await show($, isChoice(saved) ? saved : 'village', false)
+    const problem = await show($, await sceneOfSession($), false)
 
     if (problem !== undefined) {
       $.ui.status(problem)
@@ -214,9 +250,7 @@ export const register: Register = on => {
     if (word === '') {
       wanted = ORDER[(ORDER.indexOf(choice) + 1) % ORDER.length] ?? 'village'
     } else if (word === '켜기' || word === 'on') {
-      const saved = await $.store.get('lastOn')
-
-      wanted = isChoice(saved) && saved !== 'off' ? saved : 'village'
+      wanted = lastOn
     } else if (WORDS.has(word)) {
       wanted = WORDS.get(word) ?? 'village'
     } else {
@@ -228,15 +262,12 @@ export const register: Register = on => {
 
     const problem = await show($, wanted, true)
 
-    await $.store.set('scene', wanted)
-    if (wanted !== 'off') {
-      await $.store.set('lastOn', wanted)
-    }
+    await $.store.set(PREFIX + (await $.session.id()), wanted)
 
     const tail = problem === undefined ? '' : ` (그려지지 않음: ${problem})`
 
     return {
-      text: `배경: ${NAMES[wanted]}. 다음 세션도 이 배경으로 켜진다.${tail}`,
+      text: `배경: ${NAMES[wanted]}. 이 세션에만 적용된다.${tail}`,
       isTextDisplayOnly: true,
     }
   }).catch(() => ({ text: '배경을 바꾸지 못했다. 다시 해 보세요.', isTextDisplayOnly: true }))
