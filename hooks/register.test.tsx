@@ -201,6 +201,9 @@ test('서울 야경: 크기 한도 안이고 롯데타워 불빛과 남산타워
   // 남산타워: 주간 70%까지는 색이 없고, 넘으면 주황에서 빨강으로 진해진다
   expect(seoulScene(0, 0) === seoulScene(0, 0.7)).toBe(true)
   expect(seoulScene(0, 0.7)).not.toContain('id="gh"')
-  expect(seoulScene(0, 0.85)).toContain('stroke="#ff6434" opacity="0.60"')
-  expect(seoulScene(0, 1)).toContain('stroke="#ff2e3a" opacity="0.90"')
+  expect(seoulScene(0, 0.88)).toContain('<g opacity="0.78">')
+  expect(seoulScene(0, 1)).toContain('<g opacity="1.00">')
+  // 기둥 빛은 가장자리(어두운 빨강)에서 가운데(밝은 살구색)까지 네 단계다
+  expect(seoulScene(0, 1)).toContain('stroke="#701a22"')
+  expect(seoulScene(0, 1)).toContain('stroke="#ffdab0"')
 })
