@@ -1,5 +1,6 @@
 import type { On } from 'claude-code'
 import { type Engine, expect, test } from 'claude-code/testing'
+import { FOREST_SCENE } from './forest-scene'
 import { pondScene } from './pond-scene'
 import { seoulScene } from './seoul-scene'
 
@@ -58,15 +59,15 @@ function run($: Engine, args: string) {
 test('처음엔 어항으로 켜진다', async ($, on) => {
   const first = engine(on, undefined)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(first.themes).toEqual(['usage-tide-aquarium'])
+  expect(first.themes).toEqual(['usage-tide-pond'])
 })
 
 test('새 세션은 지난 세션의 다음 배경으로 켜진다', async ($, on) => {
-  const box = engine(on, undefined, 'aquarium')
+  const box = engine(on, undefined, 'pond')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(box.themes).toEqual(['usage-tide-pond'])
-  expect(box.store.get('lastAuto')).toBe('pond')
-  expect(box.store.get('session:s1')).toBe('pond')
+  expect(box.themes).toEqual(['usage-tide-forest'])
+  expect(box.store.get('lastAuto')).toBe('forest')
+  expect(box.store.get('session:s1')).toBe('forest')
 })
 
 test('트리 다음은 서울이고, 서울 다음은 어항으로 돌아간다', async ($, on) => {
@@ -75,14 +76,14 @@ test('트리 다음은 서울이고, 서울 다음은 어항으로 돌아간다'
   expect(box.themes).toEqual(['usage-tide-seoul'])
   box.store.delete('session:s1')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(box.themes).toEqual(['usage-tide-seoul', 'usage-tide-aquarium'])
+  expect(box.themes).toEqual(['usage-tide-seoul', 'usage-tide-pond'])
 })
 
 test('다시 연 세션은 순서를 넘기지 않는다', async ($, on) => {
-  const box = engine(on, 'tree', 'aquarium')
+  const box = engine(on, 'tree', 'pond')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(box.themes).toEqual(['usage-tide-tree'])
-  expect(box.store.get('lastAuto')).toBe('aquarium')
+  expect(box.store.get('lastAuto')).toBe('pond')
 })
 
 test('오래된 세션 기록은 200개까지만 남긴다', async ($, on) => {
@@ -93,14 +94,14 @@ test('오래된 세션 기록은 200개까지만 남긴다', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const kept = [...box.store.keys()].filter(key => key.startsWith('session:'))
   expect(kept.length).toBe(200)
-  expect(box.store.get('session:s1')).toBe('aquarium')
+  expect(box.store.get('session:s1')).toBe('pond')
   expect(box.store.has('session:old0')).toBe(false)
 })
 
 test('저장된 어항으로 켜진다', async ($, on) => {
-  const kept = engine(on, 'aquarium')
+  const kept = engine(on, 'pond')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(kept.themes).toEqual(['usage-tide-aquarium'])
+  expect(kept.themes).toEqual(['usage-tide-pond'])
 })
 
 test('저장된 끄기면 테마를 건드리지 않는다', async ($, on) => {
@@ -123,20 +124,20 @@ test('/backdrop 끄기·켜기·순환', async ($, on) => {
   expect(on1.text).toContain('어항')
 
   const next = await run($, '')
-  expect(next.text).toContain('난주')
+  expect(next.text).toContain('안개 숲')
 
   const bad = await run($, 'constructor')
   expect(bad.text).toContain('모르는 이름')
 
   expect(box.themes).toEqual([
-    'usage-tide-aquarium',
-    'cleared',
-    'usage-tide-aquarium',
-    'cleared',
-    'usage-tide-aquarium',
     'usage-tide-pond',
+    'cleared',
+    'usage-tide-pond',
+    'cleared',
+    'usage-tide-pond',
+    'usage-tide-forest',
   ])
-  expect(box.store.get('session:s1')).toBe('pond')
+  expect(box.store.get('session:s1')).toBe('forest')
 })
 
 test('/usage-tide 로도 부를 수 있다', async ($, on) => {
@@ -152,17 +153,17 @@ test('/backdrop 트리', async ($, on) => {
   const tree = await run($, '트리')
   expect(tree.text).toContain('트리')
   expect(box.store.get('session:s1')).toBe('tree')
-  expect(box.themes).toEqual(['usage-tide-aquarium', 'usage-tide-tree'])
+  expect(box.themes).toEqual(['usage-tide-pond', 'usage-tide-tree'])
 })
 
-test('없어진 눈 마을이 저장돼 있으면 남은 배경으로 켜진다', async ($, on) => {
-  const box = engine(on, 'village', 'village')
+test('없어진 배경(눈 마을, 물결 어항)이 저장돼 있으면 남은 배경으로 켜진다', async ($, on) => {
+  const box = engine(on, 'aquarium', 'aquarium')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(box.themes).toEqual(['usage-tide-aquarium'])
-  expect(box.store.get('session:s1')).toBe('aquarium')
+  expect(box.themes).toEqual(['usage-tide-pond'])
+  expect(box.store.get('session:s1')).toBe('pond')
 })
 
-test('난주 어항: 크기 한도 안이고 물·달팽이 높이가 사용량을 따른다', () => {
+test('어항: 크기 한도 안이고 물·달팽이 높이가 사용량을 따른다', () => {
   for (const [level, week] of [[0, 0], [0.6, 0.35], [1, 1]] as const) {
     const scene = pondScene(level, week)
     expect(scene.length < 131072).toBe(true)
@@ -173,7 +174,7 @@ test('난주 어항: 크기 한도 안이고 물·달팽이 높이가 사용량�
   expect(pondScene(0.5, 0) === pondScene(0.5, 1)).toBe(false)
 })
 
-test('난주 어항: 그림을 다시 만들어도 물고기는 지난 시각만큼 나아간 자리에 있다', () => {
+test('어항: 그림을 다시 만들어도 물고기는 지난 시각만큼 나아간 자리에 있다', () => {
   // 첫 물고기의 시작 지연: 10초 뒤에 만든 그림은 10초만큼 앞서 시작한다
   const startOf = (now: number) => Number(/class="go" style="animation-duration:\d+s;animation-delay:(-[\d.]+)s/.exec(pondScene(0.3, 0, now))?.[1])
 
@@ -187,7 +188,7 @@ test('/backdrop 서울', async ($, on) => {
   const seoul = await run($, '서울')
   expect(seoul.text).toContain('서울')
   expect(box.store.get('session:s1')).toBe('seoul')
-  expect(box.themes).toEqual(['usage-tide-aquarium', 'usage-tide-seoul'])
+  expect(box.themes).toEqual(['usage-tide-pond', 'usage-tide-seoul'])
 })
 
 test('서울 야경: 크기 한도 안이고 롯데타워 불빛과 남산타워 조명이 사용량을 따른다', () => {
@@ -206,4 +207,32 @@ test('서울 야경: 크기 한도 안이고 롯데타워 불빛과 남산타워
   // 기둥 빛은 가장자리(어두운 빨강)에서 가운데(밝은 살구색)까지 네 단계다
   expect(seoulScene(0, 1)).toContain('stroke="#701a22"')
   expect(seoulScene(0, 1)).toContain('stroke="#ffdab0"')
+})
+
+test('/backdrop 숲, 난주는 하나 남은 어항으로 간다', async ($, on) => {
+  const box = engine(on, undefined)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect((await run($, '숲')).text).toContain('안개 숲')
+  expect((await run($, '안개 숲')).text).toContain('안개 숲')
+  expect(box.store.get('session:s1')).toBe('forest')
+  await run($, '난주')
+  expect(box.store.get('session:s1')).toBe('pond')
+})
+
+test('안개 숲: 앱이 받는 그림이다(크기 한도, 사진·바깥 주소 없음)', () => {
+  // 짧은 태그가 섞인 장면이라 앱이 다시 써도 한도(131,072자)에 여유가 있게 잡는다
+  expect(FOREST_SCENE.length < 80000).toBe(true)
+  expect(/NaN|undefined|<image|data:|href="[^#]|base64/.test(FOREST_SCENE)).toBe(false)
+})
+
+test('안개 숲: 줄마다 파랑-초록 차이가 달라 움직이는 안개(fog.ts)가 깊이를 읽는다', () => {
+  const rows = [...FOREST_SCENE.matchAll(/<g style="([^"]+)">/g)].map(([, style]) =>
+    [...(style ?? '').matchAll(/#..(..)(..)/g)].map(([, g, b]) => parseInt(b ?? '', 16) - parseInt(g ?? '', 16)),
+  )
+
+  // 뒤에서 앞으로 다섯 줄. 한 줄 안에서는 값이 하나다(맨 앞줄만 -3 이하로 제각각)
+  expect(rows.map(row => Math.max(...row))).toEqual([7, 4, 1, -1, Math.max(...(rows[4] ?? []))])
+  expect(rows.slice(0, 4).every(row => new Set(row).size === 1)).toBe(true)
+  expect(Math.max(...(rows[4] ?? [])) <= -2).toBe(true)
 })
