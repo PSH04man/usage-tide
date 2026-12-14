@@ -165,18 +165,24 @@ test('없어진 배경(눈 마을, 물결 어항)이 저장돼 있으면 남은 
 
 test('어항: 크기 한도 안이고 물·달팽이 높이가 사용량을 따른다', () => {
   for (const [level, week] of [[0, 0], [0.6, 0.35], [1, 1]] as const) {
-    const scene = pondScene(level, week)
-    expect(scene.length < 131072).toBe(true)
-    expect(/NaN|undefined|\$\{/.test(scene)).toBe(false)
+    for (const scene of Object.values(pondScene(level, week))) {
+      // 앱이 멈춘 그림으로 바꿔 다시 적어도 한도(131,072자)를 안 넘는 안전선
+      expect(scene.length < 110000).toBe(true)
+      expect(/NaN|undefined|\$\{/.test(scene)).toBe(false)
+      // 괄호가 어긋난 설정은 브라우저가 말없이 버려 움직임이 멈춘다(2026-12-14 물결이 그랬다)
+      const css = /<style>(.*?)<\/style>/s.exec(scene)?.[1] ?? ''
+      expect(css.includes('{{')).toBe(false)
+      expect(css.split('{').length).toBe(css.split('}').length)
+    }
   }
-  expect(pondScene(0, 0)).toContain('y="60%"')
-  expect(pondScene(1, 0)).toContain('y="4%"')
-  expect(pondScene(0.5, 0) === pondScene(0.5, 1)).toBe(false)
+  expect(pondScene(0, 0).back).toContain('y="60%"')
+  expect(pondScene(1, 0).back).toContain('y="4%"')
+  expect(pondScene(0.5, 0).front === pondScene(0.5, 1).front).toBe(false)
 })
 
 test('어항: 그림을 다시 만들어도 물고기는 지난 시각만큼 나아간 자리에 있다', () => {
   // 첫 물고기의 시작 지연: 10초 뒤에 만든 그림은 10초만큼 앞서 시작한다
-  const startOf = (now: number) => Number(/class="go" style="animation-duration:\d+s;animation-delay:(-[\d.]+)s/.exec(pondScene(0.3, 0, now))?.[1])
+  const startOf = (now: number) => Number(/class="go" style="animation-duration:\d+s;animation-delay:(-[\d.]+)s/.exec(pondScene(0.3, 0, now).front)?.[1])
 
   expect(Math.round(startOf(50_000) - startOf(60_000))).toBe(10)
 })

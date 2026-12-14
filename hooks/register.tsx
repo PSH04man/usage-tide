@@ -74,9 +74,9 @@ let level = 0
 let week = 0
 let usageText: string | undefined
 // 마지막으로 만든 어항. 사용량이 그대로면 같은 글자를 돌려줘 헤엄이 끊기지 않는다
-let pond = { key: '', source: '' }
+let pond = { key: '', source: { back: '', front: '' } }
 
-function pondSource(): string {
+function pondSource(): { back: string; front: string } {
   const key = `${level}:${week}`
 
   if (pond.key !== key) {
@@ -260,17 +260,27 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Shader, Svg } = $.ui.resolve(e)
+    const { Box, Shader, Svg } = $.ui.resolve(e)
     const percent = Math.round(level * 100)
     const weekPercent = Math.round(week * 100)
 
     if (e.props.scene === SCENES.pond) {
+      const { back, front } = pondSource()
+
+      // 두 장을 겹친다. 뒷장이 자리를 잡고 앞장이 그 위에 올라간다
       return (
-        <Svg
-          source={pondSource()}
-          alt={`5시간 사용량 ${percent}%만큼 물이 찬 어항, 난주·흑룡안·엔젤피시·디스커스·콩복어·베타·구피·네온테트라·라스보라·클라운 로치·코리도라스·체리새우, 주간 ${weekPercent}% 높이의 달팽이`}
-          isInteractive
-        />
+        <Box position="relative" width="100%" height="100%">
+          <Box position="absolute" top={0} left={0} width="100%" height="100%">
+            <Svg
+              source={back}
+              alt={`5시간 사용량 ${percent}%만큼 물이 찬 어항, 난주·흑룡안·엔젤피시·디스커스·콩복어·베타·구피·네온테트라·라스보라·클라운 로치·코리도라스·체리새우, 주간 ${weekPercent}% 높이의 달팽이`}
+              isInteractive
+            />
+          </Box>
+          <Box position="absolute" top={0} left={0} width="100%" height="100%">
+            <Svg source={front} alt="어항 앞쪽: 가까운 물고기와 물 윗면" isInteractive />
+          </Box>
+        </Box>
       )
     }
     if (e.props.scene === SCENES.forest) {
