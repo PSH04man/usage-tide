@@ -168,11 +168,14 @@ test('어항: 크기 한도 안이고 물·달팽이 높이가 사용량을 따�
     for (const scene of [pondScene(level, week)]) {
       expect(scene.length < 131072).toBe(true)
       // 앱이 움직임을 빼고 그려도 물고기가 화면 안에 있다(2026-12-14 멈춘 어항에 물고기가 없었다)
-      expect((scene.match(/class="g[oc]"/g) ?? []).length).toBe((scene.match(/class="g[oc]" style="animation-duration:\d+s;translate:\d+%/g) ?? []).length)
+      expect((scene.match(/class="g[oc] k\d+"/g) ?? []).length).toBe((scene.match(/class="g[oc] k\d+" style="animation-duration:\d+s;translate:\d+%/g) ?? []).length)
       expect(/NaN|undefined|\$\{/.test(scene)).toBe(false)
       // 괄호가 어긋난 설정은 브라우저가 말없이 버려 움직임이 멈춘다(2026-12-14 물결이 그랬다)
       const css = /<style>(.*?)<\/style>/s.exec(scene)?.[1] ?? ''
       expect(css.includes('{{')).toBe(false)
+      // 모든 움직임이 같은 박자(초당 12번)로만 바뀌어야 부하가 낮다. 나눠 쓰는 그림의 물결도 무겁다(2026-12-14 실측)
+      expect((css.match(/animation:[^;}]*/g) ?? []).every((rule) => rule.includes('steps('))).toBe(true)
+      expect(scene.includes('href="#S"')).toBe(false)
       expect(css.split('{').length).toBe(css.split('}').length)
     }
   }
@@ -183,7 +186,7 @@ test('어항: 크기 한도 안이고 물·달팽이 높이가 사용량을 따�
 
 test('어항: 그림을 다시 만들어도 물고기는 지난 시각만큼 나아간 자리에 있다', () => {
   // 첫 물고기의 시작 지연: 10초 뒤에 만든 그림은 10초만큼 앞서 시작한다
-  const startOf = (now: number) => Number(/class="go" style="animation-duration:\d+s;translate:\d+%;animation-delay:(-[\d.]+)s/.exec(pondScene(0.3, 0, now))?.[1])
+  const startOf = (now: number) => Number(/class="go k\d+" style="animation-duration:\d+s;translate:\d+%;animation-delay:(-[\d.]+)s/.exec(pondScene(0.3, 0, now))?.[1])
 
   expect(Math.round(startOf(50_000) - startOf(60_000))).toBe(10)
 })
