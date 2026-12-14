@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, SessionRateLimit, ThemeSetArgs } from 'claude-code'
 import { FOREST_SCENE } from './forest-scene'
-import { pondScene } from './pond-scene'
+import { fishCount, pondScene } from './pond-scene'
 import { seoulScene } from './seoul-scene'
 import { TREE_SCENE } from './tree-scene'
 
@@ -268,7 +268,7 @@ export const register: Register = on => {
       return (
         <Svg
           source={pondSource()}
-          alt={`5시간 사용량 ${percent}%만큼 물이 찬 어항, 난주·흑룡안·엔젤피시·디스커스·콩복어·베타·구피·네온테트라·라스보라·클라운 로치·코리도라스·체리새우, 주간 ${weekPercent}% 높이의 달팽이`}
+          alt={`5시간 사용량 ${percent}%만큼 물이 차고 물고기 ${fishCount(level)}마리가 헤엄치는 어항, 주간 ${weekPercent}% 높이의 달팽이`}
           isInteractive
         />
       )

@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { type Engine, expect, test } from 'claude-code/testing'
 import { FOREST_SCENE } from './forest-scene'
-import { pondScene } from './pond-scene'
+import { fishCount, pondScene } from './pond-scene'
 import { seoulScene } from './seoul-scene'
 import { TREE_SCENE } from './tree-scene'
 
@@ -183,6 +183,17 @@ test('어항: 크기 한도 안이고 물·달팽이 높이가 사용량을 따�
   expect(pondScene(0, 0)).toContain('y="60%"')
   expect(pondScene(1, 0)).toContain('y="4%"')
   expect(pondScene(0.5, 0) === pondScene(0.5, 1)).toBe(false)
+})
+
+test('어항: 물고기는 0%에 12마리, 5시간 사용량 4%마다 1마리씩 늘어 100%에 37마리다', () => {
+  expect([0, 0.039, 0.04, 0.5, 0.999, 1].map(fishCount)).toEqual([12, 12, 13, 24, 36, 37])
+  expect([-1, 2].map(fishCount)).toEqual([12, 37])
+  // 그림 속 물고기 수(한 마리마다 <!----> 하나)가 규칙과 같다
+  for (let percent = 0; percent <= 100; percent += 1) {
+    const scene = pondScene(percent / 100, 0.35)
+    expect(scene.split('<!---->').length - 1).toBe(12 + Math.floor(percent / 4))
+    expect(scene.length < 131072).toBe(true)
+  }
 })
 
 test('어항: 그림을 다시 만들어도 물고기는 지난 시각만큼 나아간 자리에 있다', () => {
