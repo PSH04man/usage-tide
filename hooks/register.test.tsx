@@ -3,6 +3,7 @@ import { type Engine, expect, test } from 'claude-code/testing'
 import { FOREST_SCENE } from './forest-scene'
 import { pondScene } from './pond-scene'
 import { seoulScene } from './seoul-scene'
+import { TREE_SCENE } from './tree-scene'
 
 // 엔진 대신 store·theme 호출을 받아 적는다.
 function engine(on: On, saved: unknown, last?: string) {
@@ -245,4 +246,16 @@ test('안개 숲: 줄마다 파랑-초록 차이가 달라 움직이는 안개(f
   expect(rows.map(row => Math.max(...row))).toEqual([7, 4, 1, -1, Math.max(...(rows[4] ?? []))])
   expect(rows.slice(0, 4).every(row => new Set(row).size === 1)).toBe(true)
   expect(Math.max(...(rows[4] ?? [])) <= -2).toBe(true)
+})
+
+// 조각마다 따로 움직이면 브라우저가 쉬지 않고 다시 그려 부하가 2~3배가 된다(2026-12-14 실측)
+test('움직이는 배경은 모두 정해진 박자(steps)로만 바뀐다', () => {
+  for (const scene of [pondScene(0.5, 0.5), seoulScene(0.5, 0.9), TREE_SCENE]) {
+    const css = /<style>(.*?)<\/style>/s.exec(scene)?.[1] ?? ''
+    const rules = (css.match(/animation:[^;}]*/g) ?? []).filter((rule) => !rule.includes('none'))
+
+    expect(rules.length > 3).toBe(true)
+    expect(rules.every((rule) => rule.includes('steps('))).toBe(true)
+    expect(css.split('{').length).toBe(css.split('}').length)
+  }
 })

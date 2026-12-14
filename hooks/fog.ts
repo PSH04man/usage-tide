@@ -92,6 +92,11 @@ const flock = (x: number, y: number, halfWide: number, halfHigh: number, margin:
   const high = halfHigh - tall - 8
   let ink = 0
 
+  // 새가 도는 자리 밖에서는 셈하지 않는다(무리는 이 네모를 벗어나지 않는다)
+  if (abs(x - midX) > wide * 1.03 + 9 || abs(y - high) > tall * 1.03 + 7) {
+    return 0
+  }
+
   for (let i = 0; i < 10; i++) {
     // 앞선 새를 따라 안쪽·바깥쪽으로 번갈아 늘어선 무리가 하늘을 크게 선회한다
     const side = fract(i * 0.5) * 4 - 1
@@ -164,11 +169,12 @@ const cells = buffer({ size: [400, 250], float: 16, filter: 'nearest' }, p => {
   return vec4(fr * a * keep + 0.07 * ink, fg * a * keep + 0.09 * ink, fb * a * keep + 0.095 * ink, 1 - (1 - a) * keep)
 })
 
+// cells가 'nearest'라 칸 가운데로 맞추지 않아도 한 칸이 한 색이다
 const fog = picture(p => {
   const c = cellOf()
 
   return cells.sample(
-    vec2((floor((p.point.x - size.x * 0.5) / c + 200) + 0.5) / 400, (floor((p.point.y - size.y * 0.5) / c + 125) + 0.5) / 250),
+    vec2((p.point.x - size.x * 0.5) / (c * 400) + 0.5, (p.point.y - size.y * 0.5) / (c * 250) + 0.5),
   )
 })
 
